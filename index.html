@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- 테스트 기간: 새로고침하면 항상 최신 파일을 받도록 캐시를 끈다 -->
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>일용직 급여관리</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💰</text></svg>">
+  <script>
+    // 파일 목록. 새 화면을 만들면 js/pages/ 에 파일을 만들고 여기에 한 줄 추가한다.
+    (function () {
+      var t = Date.now(); // 매번 새 주소로 불러와서 옛날 파일이 남지 않게 한다
+      var css = ["css/app.css"];
+      var js = [
+        "js/version.js",
+        "js/core.js",
+        "js/pages/home.js",
+        "js/pages/workers.js",
+        "js/pages/attendance.js",
+        "js/pages/payroll.js",
+        "js/pages/reports.js",
+        "js/pages/settings.js",
+        "js/update.js",
+        "js/main.js"
+      ];
+      css.forEach(function (f) {
+        document.write('<link rel="stylesheet" href="' + f + '?t=' + t + '">');
+      });
+      js.forEach(function (f) {
+        document.write('<script src="' + f + '?t=' + t + '"><\/script>');
+      });
+    })();
+  </script>
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-icon">💰</span>
+        <div>
+          <div class="brand-name">일용직 급여관리</div>
+          <div class="brand-ver" id="app-version"></div>
+        </div>
+      </div>
+      <nav class="menu" id="menu"></nav>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <button class="menu-btn" id="menu-btn" aria-label="메뉴 열기">☰</button>
+        <h1 id="page-title"></h1>
+      </header>
+      <main class="content" id="content"></main>
+    </div>
+  </div>
+  <div class="overlay" id="overlay"></div>
+  <div class="toast" id="toast"></div>
+</body>
+</html>
