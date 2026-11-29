@@ -1,0 +1,242 @@
+// 자료 보관함: 설정, 근로자, 근무 기록, 급여대장
+// 화면 코드는 localStorage 를 직접 쓰지 않고 항상 App.DB 를 거친다. (나중에 서버 저장으로 바꾸기 쉽게)
+App.DB = (function () {
+  const store = App.store;
+
+  const PAY_TYPES = [
+    { id: "daily", name: "일급", unit: "일" },
+    { id: "hourly", name: "시급", unit: "시간" },
+    { id: "weekly", name: "주급", unit: "주" },
+    { id: "monthly", name: "월급", unit: "달" }
+  ];
+
+  // 기본 급여명세서 양식 (설정에서 워드처럼 고칠 수 있다)
+  const DEFAULT_TEMPLATE =
+    '<h1 style="text-align:center">급 여 명 세 서</h1>' +
+    '<p style="text-align:center">{{기간}}</p>' +
+    "<table><tbody>" +
+    "<tr><th>회사</th><td>{{회사명}}</td><th>지급일</th><td>{{지급일}}</td></tr>" +
+    "<tr><th>이름</th><td>{{이름}}</td><th>생년월일</th><td>{{생년월일}}</td></tr>" +
+    "<tr><th>구분</th><td>{{구분}}</td><th>급여 형태</th><td>{{급여형태}} {{단가}}</td></tr>" +
+    "<tr><th>근무일수</th><td>{{근무일수}}</td><th>근무시간</th><td>{{근무시간}}</td></tr>" +
+    "</tbody></table>" +
+    "<h3>지급 내역</h3><div>{{지급내역표}}</div>" +
+    "<h3>공제 내역</h3><div>{{공제내역표}}</div>" +
+    "<table><tbody><tr><th>지급 합계</th><td>{{지급합계}}</td><th>공제 합계</th><td>{{공제합계}}</td><th>실제 받는 돈</th><td><b>{{실지급액}}</b></td></tr></tbody></table>" +
+    "<h3>계산 방법</h3><div>{{계산방법}}</div>" +
+    "<h3>근무 내역</h3><div>{{근무내역표}}</div>" +
+    '<p style="text-align:center">수고하셨습니다.</p>' +
+    '<p style="text-align:center"><b>{{회사명}}</b></p>';
+
+  function defaults() {
+    return {
+      v: 1,
+      company: { name: "", bizNo: "", ceo: "", address: "", phone: "" },
+      work: {
+        inputMode: "days",   // 출역표에서 먼저 보여줄 것: days(일수) / hours(시간)
+        dayHours: 8,         // 하루 기본 근무시간
+        weekStart: 1,        // 한 주의 시작 (1=월요일, 0=일요일)
+        sites: [],           // 자주 쓰는 근무 장소
+        defaultType: "daily",
+        defaultPayType: "daily",
+        payDay: ""           // 급여 지급일 안내 (예: 매월 10일)
+      },
+      // 근로자 구분
+      types: [
+        { id: "daily", name: "일용직" },
+        { id: "free", name: "프리랜서" },
+        { id: "etc", name: "기타" }
+      ],
+      // 근로자 등록 항목. on=화면에 보임, locked=지울 수 없음(계산에 꼭 필요)
+      fields: [
+        { id: "name", label: "이름", type: "text", on: true, locked: true, required: true },
+        { id: "type", label: "구분", type: "wtype", on: true, locked: true },
+        { id: "payType", label: "급여 형태", type: "paytype", on: true, locked: true },
+        { id: "rate", label: "단가(금액)", type: "money", on: true, locked: true },
+        { id: "phone", label: "연락처", type: "text", on: true },
+        { id: "birth", label: "생년월일", type: "text", on: false, hint: "예: 1980-05-17" },
+        { id: "rrn", label: "주민등록번호", type: "text", on: false, hint: "신고 자료에 쓰여요" },
+        { id: "bank", label: "은행", type: "text", on: false },
+        { id: "account", label: "계좌번호", type: "text", on: false },
+        { id: "address", label: "주소", type: "text", on: false },
+        { id: "startDate", label: "처음 일한 날", type: "date", on: false },
+        { id: "ins", label: "국민연금·건강보험", type: "select", options: ["자동", "항상 떼기", "떼지 않기"], on: false, hint: "자동: 한 달에 정해진 날 수 이상 일하면 뗍니다" },
+        { id: "memo", label: "메모", type: "text", on: false }
+      ],
+      // 세율·기준값 (계산식에서 이름으로 불러 쓴다). pct=퍼센트로 보여주기
+      consts: [
+        { key: "일용공제", value: 150000, memo: "일용직: 하루 일당에서 이만큼은 세금을 매기지 않아요" },
+        { key: "일용세율", value: 0.06, pct: true, memo: "일용직 소득세율" },
+        { key: "일용세액공제율", value: 0.55, pct: true, memo: "일용직: 계산된 세금에서 깎아 주는 비율" },
+        { key: "소액부징수기준", value: 1000, memo: "소득세가 이 금액보다 적으면 떼지 않아요" },
+        { key: "지방소득세율", value: 0.1, pct: true, memo: "소득세의 몇 %를 지방소득세로 떼는지" },
+        { key: "프리랜서세율", value: 0.03, pct: true, memo: "프리랜서(사업소득) 소득세율. 지방소득세까지 합치면 3.3%" },
+        { key: "고용보험율", value: 0.009, pct: true, memo: "근로자가 내는 고용보험료율" },
+        { key: "국민연금율", value: 0.0475, pct: true, memo: "근로자가 내는 국민연금 보험료율" },
+        { key: "건강보험율", value: 0.03595, pct: true, memo: "근로자가 내는 건강보험료율" },
+        { key: "장기요양율", value: 0.1314, pct: true, memo: "건강보험료의 몇 %를 장기요양보험료로 떼는지" },
+        { key: "연금하한", value: 410000, memo: "국민연금을 계산할 때 쓰는 가장 낮은 월 소득" },
+        { key: "연금상한", value: 6590000, memo: "국민연금을 계산할 때 쓰는 가장 높은 월 소득" },
+        { key: "보험기준일수", value: 8, memo: "한 달에 이 날 수 이상 일하면 국민연금·건강보험을 뗍니다(자동일 때)" },
+        { key: "최저시급", value: 10320, memo: "최저임금(시급). 이보다 적으면 알려 드려요" }
+      ],
+      // 계산 항목. kind: pay(지급)/ded(공제). types: 적용할 구분(비어 있으면 모두)
+      items: [
+        { id: "basic", name: "기본급", kind: "pay", formula: "기본급", types: [], on: true, memo: "단가 × 일한 양 (일급·시급·주급·월급에 맞게 자동 계산)" },
+        { id: "tax_d", name: "소득세", kind: "ded", formula: "소액부징수(십원절사(일별합(max(0, 일급여 - 일용공제) * 일용세율 * (1 - 일용세액공제율))), 소액부징수기준)", types: ["daily"], on: true, memo: "일용직: (하루 일당 - 15만원) × 6% × 45% 를 날마다 계산해서 더해요" },
+        { id: "tax_f", name: "소득세", kind: "ded", formula: "십원절사(과세급여 * 프리랜서세율)", types: ["free"], on: true, memo: "프리랜서: 지급액의 3%" },
+        { id: "ltax", name: "지방소득세", kind: "ded", formula: "십원절사(소득세 * 지방소득세율)", types: ["daily", "free"], on: true, memo: "소득세의 10%" },
+        { id: "emp", name: "고용보험", kind: "ded", formula: "십원절사(과세급여 * 고용보험율)", types: ["daily"], on: true, memo: "지급액의 0.9%" },
+        { id: "pen", name: "국민연금", kind: "ded", formula: "if(보험적용, 십원절사(min(max(과세급여, 연금하한), 연금상한) * 국민연금율), 0)", types: ["daily"], on: true, memo: "한 달 8일 이상 일한 경우에만" },
+        { id: "hea", name: "건강보험", kind: "ded", formula: "if(보험적용, 십원절사(과세급여 * 건강보험율), 0)", types: ["daily"], on: true, memo: "한 달 8일 이상 일한 경우에만" },
+        { id: "ltc", name: "장기요양보험", kind: "ded", formula: "십원절사(건강보험 * 장기요양율)", types: ["daily"], on: true, memo: "건강보험료의 일정 비율" }
+      ],
+      // 직접 금액을 적어 넣는 항목 (급여 계산 화면에서 사람마다 입력)
+      extras: [
+        { id: "x_meal", name: "식대", kind: "pay", nontax: true },
+        { id: "x_bonus", name: "수당", kind: "pay", nontax: false },
+        { id: "x_adv", name: "가불금", kind: "ded" },
+        { id: "x_etc", name: "기타공제", kind: "ded" }
+      ],
+      // 기능 켜고 끄기
+      features: {
+        site: true,        // 근무 장소 칸
+        memo: true,        // 메모 칸
+        rate: true,        // 전표에서 그날 단가 바꾸기
+        alertMinWage: true,
+        alertIns: true,
+        alertLong: true,
+        menu: {}           // 메뉴 숨기기: { reports: false } 처럼
+      },
+      template: DEFAULT_TEMPLATE
+    };
+  }
+
+  // ───── 불러오기 / 저장 ─────
+  const cache = {};
+  function load(key, fb) { if (!(key in cache)) cache[key] = store.get(key, fb); return cache[key]; }
+  function save(key, val) { cache[key] = val; return store.set(key, val); }
+
+  function settings() {
+    if (cache.settings) return cache.settings;
+    const d = defaults();
+    const s = store.get("settings", null) || {};
+    // 저장된 값에 없는 것은 기본값으로 채운다
+    Object.keys(d).forEach(k => {
+      if (s[k] === undefined) s[k] = d[k];
+      else if (d[k] && typeof d[k] === "object" && !Array.isArray(d[k])) {
+        Object.keys(d[k]).forEach(k2 => { if (s[k][k2] === undefined) s[k][k2] = d[k][k2]; });
+      }
+    });
+    // 새로 생긴 기준값은 뒤에 붙인다
+    d.consts.forEach(c => { if (!s.consts.some(x => x.key === c.key)) s.consts.push(c); });
+    cache.settings = s;
+    return s;
+  }
+  function saveSettings(s) { return save("settings", s || cache.settings); }
+
+  function workers() { return load("workers", []); }
+  function saveWorkers() { return save("workers", cache.workers); }
+  function worker(id) { return workers().filter(w => w.id === id)[0] || null; }
+  function workerByName(name) {
+    const n = String(name || "").trim();
+    return workers().filter(w => w.name === n)[0] || null;
+  }
+  function addWorker(data) {
+    const S = settings();
+    const w = Object.assign({
+      id: App.uid("w"), name: "", type: S.work.defaultType, payType: S.work.defaultPayType,
+      rate: 0, active: true, created: App.today()
+    }, data);
+    workers().push(w); saveWorkers();
+    return w;
+  }
+
+  function records() { return load("records", []); }
+  function saveRecords() { return save("records", cache.records); }
+  function recordsBetween(from, to) { return records().filter(r => r.date >= from && r.date <= to); }
+  function addRecord(r) {
+    const rec = Object.assign({ id: App.uid("r") }, r);
+    records().push(rec);
+    return rec;
+  }
+  function removeRecords(ids) {
+    const set = {}; ids.forEach(i => set[i] = 1);
+    cache.records = records().filter(r => !set[r.id]);
+    saveRecords();
+  }
+  function cleanRecord(r) { // 빈 값 정리
+    ["days", "hours", "rate"].forEach(k => { const v = App.toNum(r[k]); if (v === null || (k !== "rate" && v === 0)) delete r[k]; else r[k] = v; });
+    ["site", "memo"].forEach(k => { if (!r[k] || !String(r[k]).trim()) delete r[k]; else r[k] = String(r[k]).trim(); });
+    return r;
+  }
+  function isEmptyRecord(r) { return !r.days && !r.hours; }
+
+  function payrolls() { return load("payrolls", []); }
+  function savePayrolls() { return save("payrolls", cache.payrolls); }
+
+  // 급여 계산 화면에서 사람마다 손으로 넣은 값 (기간별)
+  function adjust() { return load("adjust", {}); }
+  function saveAdjust() { return save("adjust", cache.adjust); }
+
+  function typeName(id) { const t = settings().types.filter(x => x.id === id)[0]; return t ? t.name : ""; }
+  function payTypeName(id) { const t = PAY_TYPES.filter(x => x.id === id)[0]; return t ? t.name : ""; }
+  function field(id) { return settings().fields.filter(f => f.id === id)[0] || null; }
+  function fieldsOn() { return settings().fields.filter(f => f.on); }
+  function constVal(key) { const c = settings().consts.filter(x => x.key === key)[0]; return c ? Number(c.value) || 0 : 0; }
+
+  // 근무 장소 목록: 설정에 적은 것 + 기록에 나온 것
+  function sites() {
+    const seen = {}, out = [];
+    settings().work.sites.concat(records().map(r => r.site)).forEach(s => {
+      if (s && !seen[s]) { seen[s] = 1; out.push(s); }
+    });
+    return out;
+  }
+
+  // ───── 백업 / 복원 / 지우기 ─────
+  const KEYS = ["settings", "workers", "records", "payrolls", "adjust"];
+  function exportAll() {
+    const out = { app: "daily-payroll", version: window.APP_VERSION, date: new Date().toISOString() };
+    KEYS.forEach(k => out[k] = store.get(k, null));
+    return out;
+  }
+  function importAll(obj) {
+    if (!obj || obj.app !== "daily-payroll") throw new Error("이 프로그램에서 만든 백업 파일이 아니에요.");
+    KEYS.forEach(k => { if (obj[k] !== null && obj[k] !== undefined) store.set(k, obj[k]); else store.remove(k); });
+    Object.keys(cache).forEach(k => delete cache[k]);
+  }
+  function clearAll(keepSettings) {
+    KEYS.forEach(k => { if (!(keepSettings && k === "settings")) store.remove(k); });
+    Object.keys(cache).forEach(k => delete cache[k]);
+  }
+
+  // 연습용 자료
+  function addSample() {
+    const names = [["김철수", "daily", "daily", 180000], ["이영희", "daily", "daily", 150000], ["박민수", "daily", "hourly", 12000], ["최지우", "free", "daily", 200000]];
+    const ym = App.thisMonth();
+    const last = Math.min(App.monthDays(ym), +App.today().slice(8));
+    names.forEach((n, i) => {
+      if (workerByName(n[0])) return;
+      const w = addWorker({ name: n[0], type: n[1], payType: n[2], rate: n[3], phone: "010-0000-000" + (i + 1) });
+      for (let d = 1; d <= last; d++) {
+        const date = ym + "-" + App.pad2(d);
+        const wd = App.dow(date);
+        if (wd === 0 || (wd === 6 && i % 2) || (d + i) % 5 === 0) continue;
+        const r = { date: date, wid: w.id, site: i % 2 ? "2현장" : "1현장" };
+        if (n[2] === "hourly") r.hours = 8; else r.days = (d + i) % 7 === 0 ? 0.5 : 1;
+        addRecord(r);
+      }
+    });
+    saveRecords();
+  }
+
+  return {
+    PAY_TYPES, DEFAULT_TEMPLATE, defaults, settings, saveSettings,
+    workers, saveWorkers, worker, workerByName, addWorker,
+    records, saveRecords, recordsBetween, addRecord, removeRecords, cleanRecord, isEmptyRecord,
+    payrolls, savePayrolls, adjust, saveAdjust,
+    typeName, payTypeName, field, fieldsOn, constVal, sites,
+    exportAll, importAll, clearAll, addSample
+  };
+})();

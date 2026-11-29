@@ -1,14 +1,286 @@
-App.page({
-  id: "settings",
-  name: "설정",
-  icon: "⚙️",
-  render: function (el) {
-    el.innerHTML =
-      '<div class="card">' +
-        "<h2>프로그램 정보</h2>" +
-        '<p>버전: <b>' + App.esc(window.APP_VERSION) + "</b></p>" +
-        '<p class="muted">입력한 내용은 지금 이 컴퓨터의 인터넷 창(브라우저) 안에만 저장돼요.</p>' +
-      "</div>" +
-      App.comingSoon(["회사 정보 (상호, 사업자번호)", "세율·보험료율", "자료 백업·불러오기"]);
+// 설정: 회사 정보, 근로자 항목, 근무 기록, 세율·기준값, 계산 방법(식), 기능 켜고 끄기, 자료 관리
+(function () {
+  const DB = App.DB, Calc = App.Calc, esc = App.esc;
+  const saved = () => { DB.saveSettings(); App.toast("저장했어요.", 1200); };
+  const move = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; const t = arr[i]; arr[i] = arr[j]; arr[j] = t; };
+  const TYPES = { text: "글자", number: "숫자", money: "금액", date: "날짜", select: "고르기" };
+
+  // ───── 회사 정보 ─────
+  function companyTab(el) {
+    const S = DB.settings(), c = S.company;
+    const row = (k, label, ph) => '<label class="row"><span>' + label + '</span><input data-k="' + k + '" value="' + esc(c[k] || "") + '" placeholder="' + (ph || "") + '"></label>';
+    el.innerHTML = '<div class="card"><h2>회사 정보</h2><p class="muted small">급여명세서와 급여대장에 들어가요.</p><div class="form">' +
+      row("name", "회사 이름", "예: ○○건설") + row("bizNo", "사업자등록번호", "000-00-00000") + row("ceo", "대표자") + row("address", "주소") + row("phone", "전화번호") +
+      '<label class="row"><span>급여 주는 날</span><input data-w="payDay" value="' + esc(S.work.payDay || "") + '" placeholder="예: 매월 10일 (적어 두기만 해요)"></label></div></div>';
+    el.onchange = e => {
+      const k = e.target.getAttribute("data-k"), w = e.target.getAttribute("data-w");
+      if (k) c[k] = e.target.value.trim(); else if (w) S.work[w] = e.target.value.trim(); else return;
+      saved();
+    };
   }
-});
+
+  // ───── 근로자 항목 ─────
+  function fieldsTab(el) {
+    const S = DB.settings();
+    function editField(f) {
+      const isNew = !f;
+      f = f || { id: App.uid("c_"), label: "", type: "text", on: true, custom: true };
+      const body = '<div class="form"><label class="row"><span>항목 이름</span><input data-l value="' + esc(f.label) + '" placeholder="예: 소속 팀"></label>' +
+        (f.custom ? '<label class="row"><span>종류</span><select data-t>' + Object.keys(TYPES).map(t => '<option value="' + t + '"' + (f.type === t ? " selected" : "") + ">" + TYPES[t] + "</option>").join("") + "</select></label>" +
+          '<label class="row"><span>고를 수 있는 것</span><input data-o value="' + esc((f.options || []).join(", ")) + '" placeholder="종류가 \'고르기\'일 때만. 쉼표로 나눠 적기 (예: A팀, B팀)"></label>' : "") +
+        '<label class="row"><span>도움말</span><input data-h value="' + esc(f.hint || "") + '" placeholder="입력 칸 아래에 작게 보여요 (없어도 돼요)"></label></div>';
+      App.modal({ title: isNew ? "항목 새로 만들기" : "항목 고치기", body, buttons: [{ label: "취소" }, { label: "저장", primary: true, onClick(m) {
+        const label = m.body.querySelector("[data-l]").value.trim();
+        if (!label) { App.toast("항목 이름을 적어 주세요."); return; }
+        if (S.fields.some(x => x !== f && x.label.replace(/\s/g, "") === label.replace(/\s/g, ""))) { App.toast("같은 이름의 항목이 이미 있어요."); return; }
+        f.label = label; f.hint = m.body.querySelector("[data-h]").value.trim();
+        if (f.custom) { f.type = m.body.querySelector("[data-t]").value; f.options = m.body.querySelector("[data-o]").value.split(",").map(s => s.trim()).filter(Boolean); if (f.type === "select" && !f.options.length) { App.toast("고를 수 있는 것을 적어 주세요."); return; } }
+        if (isNew) S.fields.push(f);
+        m.close(); saved(); draw();
+      } }] });
+    }
+    function draw() {
+      el.innerHTML = '<div class="card"><h2>근로자 항목</h2><p class="muted small">근로자를 등록할 때 적는 칸을 정해요. 필요한 것만 켜 두면 등록이 간단해져요. 회사에 맞게 새 항목을 만들 수도 있어요.</p>' +
+        '<div class="table-wrap"><table class="tbl"><thead><tr><th>보이기</th><th>항목 이름</th><th>종류</th><th>순서</th><th></th></tr></thead><tbody>' +
+        S.fields.map((f, i) => '<tr data-i="' + i + '"><td><input type="checkbox" data-on ' + (f.on ? "checked" : "") + (f.locked ? " disabled" : "") + "></td><td>" + esc(f.label) + (f.locked ? ' <span class="tag">꼭 필요</span>' : f.custom ? ' <span class="tag blue">내가 만든 항목</span>' : "") + (f.hint ? '<br><small class="muted">' + esc(f.hint) + "</small>" : "") + "</td><td>" + (TYPES[f.type] || "정해진 값") + '</td><td><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button></td><td><button class="btn small" data-edit>고치기</button>' + (f.custom ? ' <button class="btn small danger" data-del>지우기</button>' : "") + "</td></tr>").join("") +
+        '</tbody></table></div><div class="toolbar"><button class="btn primary" data-add>+ 항목 새로 만들기</button></div></div>';
+    }
+    el.onclick = e => {
+      const tr = e.target.closest("tr[data-i]"), i = tr ? +tr.getAttribute("data-i") : -1;
+      if (e.target.closest("[data-add]")) editField(null);
+      else if (e.target.closest("[data-edit]")) editField(S.fields[i]);
+      else if (e.target.closest("[data-up]")) { move(S.fields, i, -1); DB.saveSettings(); draw(); }
+      else if (e.target.closest("[data-down]")) { move(S.fields, i, 1); DB.saveSettings(); draw(); }
+      else if (e.target.closest("[data-del]")) App.ask("'" + S.fields[i].label + "' 항목을 지울까요?\n근로자에게 적어 둔 이 항목의 내용도 보이지 않게 돼요.", "지우기", true).then(ok => { if (ok) { S.fields.splice(i, 1); saved(); draw(); } });
+    };
+    el.onchange = e => { if (e.target.matches("[data-on]")) { S.fields[+e.target.closest("tr").getAttribute("data-i")].on = e.target.checked; saved(); } };
+    draw();
+  }
+
+  // ───── 근무 기록 ─────
+  function workTab(el) {
+    const S = DB.settings(), W = S.work;
+    function draw() {
+      el.innerHTML = '<div class="card"><h2>근무 기록</h2><div class="form">' +
+        '<label class="row"><span>출역표를 열면 먼저 보일 것</span><select data-k="inputMode"><option value="days"' + (W.inputMode === "days" ? " selected" : "") + '>일수 (1, 0.5 …)</option><option value="hours"' + (W.inputMode === "hours" ? " selected" : "") + ">시간 (8, 4 …)</option></select></label>" +
+        '<label class="row"><span>하루 기본 근무시간</span><input class="num" data-k="dayHours" value="' + W.dayHours + '"><small class="muted">일급인 사람에게 시간만 적었을 때, 시급인 사람에게 일수만 적었을 때 이 값으로 바꿔 계산해요.</small></label>' +
+        '<label class="row"><span>한 번 눌러 넣는 일수</span><input data-k="quick" value="' + esc((W.quick || [1, 0.5, 1.5]).join(", ")) + '"><small class="muted">출역표의 "한 번 눌러 넣기" 버튼에 나와요. 쉼표로 나눠 적어요. (예: 1, 0.5, 1.5, 2)</small></label>' +
+        '<label class="row"><span>한 주의 시작</span><select data-k="weekStart"><option value="1"' + (W.weekStart ? " selected" : "") + '>월요일</option><option value="0"' + (!W.weekStart ? " selected" : "") + ">일요일</option></select></label>" +
+        '<label class="row"><span>자주 가는 근무 장소</span><textarea data-k="sites" rows="4" placeholder="한 줄에 하나씩 적어요">' + esc(W.sites.join("\n")) + "</textarea><small class='muted'>장소 칸에서 골라 넣을 수 있어요.</small></label>" +
+        '<label class="row"><span>새 근로자의 기본 구분</span><select data-k="defaultType">' + S.types.map(t => '<option value="' + t.id + '"' + (W.defaultType === t.id ? " selected" : "") + ">" + esc(t.name) + "</option>").join("") + "</select></label>" +
+        '<label class="row"><span>새 근로자의 기본 급여 형태</span><select data-k="defaultPayType">' + DB.PAY_TYPES.map(t => '<option value="' + t.id + '"' + (W.defaultPayType === t.id ? " selected" : "") + ">" + t.name + "</option>").join("") + "</select></label></div></div>" +
+        '<div class="card"><h2>근로자 구분</h2><p class="muted small">구분에 따라 떼는 세금이 달라져요. (어떤 구분에 어떤 세금을 뗄지는 "계산 방법"에서 정해요)</p>' +
+        '<table class="tbl"><tbody>' + S.types.map((t, i) => '<tr data-i="' + i + '"><td><input data-tname value="' + esc(t.name) + '"></td><td>' + (["daily", "free", "etc"].indexOf(t.id) >= 0 ? '<span class="tag">기본</span>' : '<button class="btn small danger" data-tdel>지우기</button>') + "</td></tr>").join("") + '</tbody></table><div class="toolbar"><button class="btn" data-tadd>+ 구분 새로 만들기</button></div></div>';
+    }
+    el.onchange = e => {
+      const k = e.target.getAttribute("data-k"), v = e.target.value;
+      if (k === "dayHours") W.dayHours = App.toNum(v) || 8;
+      else if (k === "quick") { W.quick = v.split(",").map(App.toNum).filter(x => x > 0); if (!W.quick.length) W.quick = [1, 0.5, 1.5]; }
+      else if (k === "weekStart") W.weekStart = +v;
+      else if (k === "sites") W.sites = v.split("\n").map(s => s.trim()).filter(Boolean);
+      else if (k) W[k] = v;
+      else if (e.target.matches("[data-tname]")) { const t = S.types[+e.target.closest("tr").getAttribute("data-i")]; if (v.trim()) t.name = v.trim(); }
+      else return;
+      saved();
+    };
+    el.onclick = e => {
+      if (e.target.closest("[data-tadd]")) { S.types.push({ id: App.uid("t"), name: "새 구분" }); saved(); draw(); }
+      const d = e.target.closest("[data-tdel]");
+      if (d) { const i = +d.closest("tr").getAttribute("data-i"), t = S.types[i], n = DB.workers().filter(w => w.type === t.id).length;
+        if (n) { App.toast("이 구분을 쓰는 근로자가 " + n + "명 있어서 지울 수 없어요."); return; }
+        S.types.splice(i, 1); S.items.forEach(it => { if (it.types) it.types = it.types.filter(x => x !== t.id); }); saved(); draw(); }
+    };
+    draw();
+  }
+
+  // ───── 세율·기준값 ─────
+  function constsTab(el) {
+    const S = DB.settings();
+    const show = c => c.pct ? String(Math.round(c.value * 1e6) / 1e4) : String(c.value);
+    function draw() {
+      const def = {}; DB.defaults().consts.forEach(c => def[c.key] = c);
+      el.innerHTML = '<div class="card"><h2>세율·기준값</h2><p class="muted small">세금과 보험료를 계산할 때 쓰는 숫자예요. 법이 바뀌면 여기 숫자만 고치면 돼요. 처음 값은 2026년 기준이에요. (2027년 최저임금은 시급 10,700원으로 정해졌어요. 해가 바뀌면 고쳐 주세요.)</p>' +
+        '<div class="table-wrap"><table class="tbl form-tbl"><thead><tr><th>이름</th><th>값</th><th>설명</th><th></th></tr></thead><tbody>' +
+        S.consts.map((c, i) => '<tr data-i="' + i + '"><td><b>' + esc(c.key) + '</b></td><td class="nowrap"><input class="num w100" data-v value="' + show(c) + '"> ' + (c.pct ? "%" : "") + "</td><td>" + (def[c.key] ? '<span class="muted small">' + esc(c.memo || "") + "</span>" : '<input data-memo value="' + esc(c.memo || "") + '" placeholder="설명">') + "</td><td>" +
+          (def[c.key] ? (Number(def[c.key].value) !== Number(c.value) ? '<button class="btn small" data-back title="처음 값: ' + show(def[c.key]) + '">처음 값으로</button>' : "") : '<button class="btn small danger" data-del>지우기</button>') + "</td></tr>").join("") +
+        '</tbody></table></div><div class="toolbar"><button class="btn" data-add>+ 기준값 새로 만들기</button></div>' +
+        '<p class="muted small">새로 만든 기준값은 "계산 방법"의 식에서 이름으로 불러 쓸 수 있어요.</p></div>';
+    }
+    el.onchange = e => {
+      const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+      const c = S.consts[+tr.getAttribute("data-i")];
+      if (e.target.matches("[data-v]")) { const v = App.toNum(String(e.target.value).replace("%", "")); if (v === null) { App.toast("숫자를 적어 주세요."); draw(); return; } c.value = c.pct ? Math.round(v * 1e4) / 1e6 : v; }
+      else if (e.target.matches("[data-memo]")) c.memo = e.target.value.trim();
+      saved(); draw();
+    };
+    el.onclick = e => {
+      const tr = e.target.closest("tr[data-i]"), i = tr ? +tr.getAttribute("data-i") : -1;
+      if (e.target.closest("[data-back]")) { S.consts[i].value = DB.defaults().consts.filter(c => c.key === S.consts[i].key)[0].value; saved(); draw(); }
+      else if (e.target.closest("[data-del]")) { S.consts.splice(i, 1); saved(); draw(); }
+      else if (e.target.closest("[data-add]")) App.modal({ title: "기준값 새로 만들기", body: '<div class="form"><label class="row"><span>이름</span><input data-n placeholder="띄어쓰기 없이 (예: 식대한도)"></label><label class="row"><span>값</span><input class="num" data-v placeholder="예: 200000"></label><label class="row check"><input type="checkbox" data-p> <span>퍼센트(%)로 적기</span></label><label class="row"><span>설명</span><input data-m></label></div>', buttons: [{ label: "취소" }, { label: "만들기", primary: true, onClick(m) {
+        const n = Calc.varName(m.body.querySelector("[data-n]").value), v = App.toNum(m.body.querySelector("[data-v]").value), p = m.body.querySelector("[data-p]").checked;
+        if (!n || v === null) { App.toast("이름과 값을 적어 주세요."); return; }
+        if (S.consts.some(c => c.key === n)) { App.toast("같은 이름이 이미 있어요."); return; }
+        S.consts.push({ key: n, value: p ? v / 100 : v, pct: p, memo: m.body.querySelector("[data-m]").value.trim() }); m.close(); saved(); draw();
+      } }] });
+    };
+    draw();
+  }
+
+  // ───── 계산 방법 ─────
+  function itemsTab(el) {
+    const S = DB.settings();
+    const typeNames = it => !it.types || !it.types.length ? "모두" : it.types.map(DB.typeName).filter(Boolean).join(", ");
+    function editItem(it) {
+      const isNew = !it;
+      it = it || { id: App.uid("i"), name: "", kind: "ded", formula: "", types: [], on: true, memo: "" };
+      const vl = Calc.varList(S);
+      const chip = (n, t) => '<button class="chip" data-ins="' + esc(n) + '" title="' + esc(t || "") + '">' + esc(n) + "</button>";
+      const body = document.createElement("div");
+      body.innerHTML = '<div class="form">' +
+        '<label class="row"><span>이름</span><input data-n value="' + esc(it.name) + '" placeholder="예: 주휴수당"></label>' +
+        '<label class="row"><span>종류</span><select data-k><option value="pay"' + (it.kind === "pay" ? " selected" : "") + '>주는 돈 (지급)</option><option value="ded"' + (it.kind === "ded" ? " selected" : "") + ">떼는 돈 (공제)</option></select></label>" +
+        '<div class="row"><span>누구에게</span><div>' + S.types.map(t => '<label class="check"><input type="checkbox" data-t="' + t.id + '" ' + (it.types && it.types.indexOf(t.id) >= 0 ? "checked" : "") + "> " + esc(t.name) + "</label> ").join("") + '<small class="muted">아무것도 고르지 않으면 모두에게 적용해요.</small></div></div>' +
+        '<label class="row check"><input type="checkbox" data-nt ' + (it.nontax ? "checked" : "") + '> <span>세금을 매기지 않는 돈 (주는 돈일 때만)</span></label>' +
+        '<label class="row"><span>계산식</span><textarea data-f rows="3" spellcheck="false">' + esc(it.formula) + "</textarea></label>" +
+        '<label class="row"><span>설명</span><input data-m value="' + esc(it.memo || "") + '" placeholder="급여 자세히 보기와 명세서에 나와요"></label></div>' +
+        '<div class="help-box"><b>식에 쓸 수 있는 이름</b> <span class="muted small">(누르면 식에 들어가요. 마우스를 올리면 뜻이 보여요)</span>' +
+        '<div class="chips">' + vl.base.map(v => chip(v[0], v[1])).join("") + '</div><div class="chips">' + vl.consts.map(v => chip(v[0], v[1])).join("") + '</div><div class="chips">' + vl.items.map(v => chip(v, "앞에서 계산된 항목의 금액")).join("") + '</div>' +
+        '<div class="chips">' + [["일별합( )", "괄호 안의 식을 날마다 계산해서 모두 더해요"], ["if( , , )", "if(조건, 맞을 때, 아닐 때)"], ["max( , )", "둘 중 큰 값"], ["min( , )", "둘 중 작은 값"], ["십원절사( )", "10원 아래를 버려요"], ["원절사( )", "1원 아래를 버려요"], ["반올림( )", ""], ["소액부징수( , 소액부징수기준)", "기준보다 적으면 0원"]].map(v => chip(v[0], v[1])).join("") + "</div>" +
+        '<p class="muted small">더하기 +, 빼기 -, 곱하기 *, 나누기 /, 괄호 ( ) 를 쓸 수 있어요. 2.7% 처럼 퍼센트로 적어도 돼요.</p></div>' +
+        '<div class="test-box"><b>시험해 보기</b> 하루 <input class="num w100" data-tr value="200000">원씩 <input class="num w60" data-td value="10">일 일한 <select data-tt>' + S.types.map(t => '<option value="' + t.id + '">' + esc(t.name) + "</option>").join("") + '</select> 이라면 → <b data-out></b></div>';
+      const fEl = body.querySelector("[data-f]"), out = body.querySelector("[data-out]");
+      if (it.types && it.types.length) body.querySelector("[data-tt]").value = it.types[0];
+      function read() {
+        return { id: it.id, name: body.querySelector("[data-n]").value.trim(), kind: body.querySelector("[data-k]").value, formula: fEl.value.trim(), memo: body.querySelector("[data-m]").value.trim(),
+          types: Array.prototype.filter.call(body.querySelectorAll("[data-t]"), c => c.checked).map(c => c.getAttribute("data-t")), nontax: body.querySelector("[data-nt]").checked, on: it.on !== false };
+      }
+      function test() {
+        const cur = read(); if (!cur.name) cur.name = "시험항목";
+        const S2 = Object.assign({}, S, { items: isNew ? S.items.concat([cur]) : S.items.map(x => x === it ? cur : x) });
+        const w = { id: "t", name: "시험", type: body.querySelector("[data-tt]").value, payType: "daily", rate: App.toNum(body.querySelector("[data-tr]").value) || 0 };
+        const n = Math.min(31, Math.max(1, App.toNum(body.querySelector("[data-td]").value) || 1)), recs = [];
+        for (let d = 1; d <= n; d++) recs.push({ date: "2026-01-" + App.pad2(d), wid: "t", days: 1 });
+        const r = Calc.compute(w, recs, S2, {}), l = r.lines.filter(x => x.id === cur.id)[0];
+        if (!cur.formula) { out.textContent = "식을 적어 주세요"; out.className = "bad-text"; return false; }
+        if (!l) { out.textContent = "이 구분에는 적용되지 않아요"; out.className = "muted"; return true; }
+        if (l.error) { out.textContent = "틀린 식이에요: " + l.error; out.className = "bad-text"; return false; }
+        out.textContent = App.won(l.amount); out.className = "ok-text"; return true;
+      }
+      body.addEventListener("input", test); body.addEventListener("change", test);
+      body.addEventListener("click", e => {
+        const c = e.target.closest("[data-ins]"); if (!c) return;
+        e.preventDefault();
+        const t = c.getAttribute("data-ins"), s = fEl.selectionStart, en = fEl.selectionEnd;
+        fEl.value = fEl.value.slice(0, s) + t + fEl.value.slice(en); fEl.focus();
+        const p = t.indexOf("( ") >= 0 ? s + t.indexOf("( ") + 1 : s + t.length; fEl.setSelectionRange(p, p); test();
+      });
+      test();
+      const btns = [{ label: "취소" }, { label: "저장", primary: true, onClick(m) {
+        const cur = read();
+        if (!cur.name) { App.toast("이름을 적어 주세요."); return; }
+        if (!test()) { App.toast("계산식을 고쳐 주세요."); return; }
+        if (isNew) S.items.push(cur); else Object.assign(it, cur);
+        m.close(); saved(); draw();
+      } }];
+      if (!isNew && it.id !== "basic") btns.unshift({ label: "지우기", danger: true, left: true, onClick(m) { App.ask("'" + it.name + "' 항목을 지울까요?", "지우기", true).then(ok => { if (ok) { S.items.splice(S.items.indexOf(it), 1); m.close(); saved(); draw(); } }); } });
+      App.modal({ title: isNew ? "계산 항목 새로 만들기" : "계산 항목 고치기", body, wide: true, buttons: btns });
+    }
+    function draw() {
+      const list = kind => S.items.map((it, i) => it.kind !== kind ? "" : '<tr data-i="' + i + '" class="' + (it.on === false ? "dim" : "") + '"><td><input type="checkbox" data-on ' + (it.on !== false ? "checked" : "") + (it.id === "basic" ? " disabled" : "") + "></td><td><b>" + esc(it.name) + '</b><br><small class="muted">' + esc(it.memo || "") + "</small></td><td>" + esc(typeNames(it)) + '</td><td><code class="formula">' + esc(it.formula) + '</code></td><td class="nowrap"><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button> <button class="btn small" data-edit>고치기</button></td></tr>').join("");
+      const head = "<thead><tr><th>쓰기</th><th>이름</th><th>누구에게</th><th>계산식</th><th></th></tr></thead>";
+      el.innerHTML = '<div class="card"><h2>계산 방법</h2><p class="muted small">급여를 계산하는 식이에요. 처음에는 지금 세법에 맞춰져 있어요. 위에서부터 차례로 계산하고, 앞에서 계산한 항목을 뒤의 식에서 이름으로 쓸 수 있어요. 필요 없는 항목은 "쓰기"를 꺼 두세요.</p>' +
+        "<h3>주는 돈 (지급)</h3><div class='table-wrap'><table class='tbl'>" + head + "<tbody>" + list("pay") + "</tbody></table></div>" +
+        "<h3>떼는 돈 (공제)</h3><div class='table-wrap'><table class='tbl'>" + head + "<tbody>" + list("ded") + "</tbody></table></div>" +
+        '<div class="toolbar"><button class="btn primary" data-add>+ 계산 항목 새로 만들기</button><span class="grow"></span><button class="btn danger" data-reset>처음 계산 방법으로 되돌리기</button></div></div>' +
+        '<div class="card"><h2>직접 금액을 적는 항목</h2><p class="muted small">식대, 가불금처럼 그때그때 금액이 다른 것들이에요. 급여 계산에서 사람을 누르면 금액을 적을 수 있어요.</p>' +
+        '<table class="tbl form-tbl"><thead><tr><th>이름</th><th>종류</th><th>세금</th><th></th></tr></thead><tbody>' +
+        S.extras.map((x, i) => '<tr data-x="' + i + '"><td><input data-xn value="' + esc(x.name) + '"></td><td><select data-xk><option value="pay"' + (x.kind === "pay" ? " selected" : "") + '>주는 돈</option><option value="ded"' + (x.kind === "ded" ? " selected" : "") + ">떼는 돈</option></select></td><td>" + (x.kind === "pay" ? '<label class="check"><input type="checkbox" data-xt ' + (x.nontax ? "checked" : "") + "> 세금 안 매김</label>" : "") + '</td><td><button class="btn small danger" data-xdel>지우기</button></td></tr>').join("") +
+        '</tbody></table><div class="toolbar"><button class="btn" data-xadd>+ 항목 새로 만들기</button></div></div>';
+    }
+    el.onclick = e => {
+      const tr = e.target.closest("tr[data-i]"), i = tr ? +tr.getAttribute("data-i") : -1;
+      if (e.target.closest("[data-add]")) editItem(null);
+      else if (e.target.closest("[data-edit]")) editItem(S.items[i]);
+      else if (e.target.closest("[data-up]") || e.target.closest("[data-down]")) {
+        const d = e.target.closest("[data-up]") ? -1 : 1; let j = i + d;
+        while (j >= 0 && j < S.items.length && S.items[j].kind !== S.items[i].kind) j += d;
+        if (j >= 0 && j < S.items.length) { const t = S.items[i]; S.items[i] = S.items[j]; S.items[j] = t; DB.saveSettings(); draw(); }
+      }
+      else if (e.target.closest("[data-reset]")) App.ask("계산 항목과 식을 처음 상태로 되돌릴까요?\n내가 만든 계산 항목은 사라져요. (세율·기준값은 그대로예요)", "되돌리기", true).then(ok => { if (ok) { S.items = DB.defaults().items; saved(); draw(); } });
+      else if (e.target.closest("[data-xadd]")) { S.extras.push({ id: App.uid("x_"), name: "새 항목", kind: "pay", nontax: false }); saved(); draw(); }
+      else if (e.target.closest("[data-xdel]")) { S.extras.splice(+e.target.closest("tr").getAttribute("data-x"), 1); saved(); draw(); }
+    };
+    el.onchange = e => {
+      const t = e.target;
+      if (t.matches("[data-on]")) { S.items[+t.closest("tr").getAttribute("data-i")].on = t.checked; saved(); draw(); return; }
+      const xr = t.closest("tr[data-x]"); if (!xr) return;
+      const x = S.extras[+xr.getAttribute("data-x")];
+      if (t.matches("[data-xn]")) { if (t.value.trim()) x.name = t.value.trim(); }
+      else if (t.matches("[data-xk]")) { x.kind = t.value; if (x.kind === "ded") x.nontax = false; }
+      else if (t.matches("[data-xt]")) x.nontax = t.checked;
+      saved(); draw();
+    };
+    draw();
+  }
+
+  // ───── 기능 켜고 끄기 ─────
+  function featTab(el) {
+    const S = DB.settings(), F = S.features;
+    const tg = (k, label, memo) => '<label class="switch-row"><input type="checkbox" data-f="' + k + '" ' + (F[k] ? "checked" : "") + "><div><b>" + label + '</b><br><small class="muted">' + memo + "</small></div></label>";
+    el.innerHTML = '<div class="card"><h2>기능 켜고 끄기</h2><p class="muted small">쓰지 않는 것은 꺼 두면 화면이 더 간단해져요. 꺼도 적어 둔 내용은 지워지지 않아요.</p>' +
+      tg("site", "근무 장소 칸", "근무 기록에 장소를 적는 칸") + tg("memo", "메모 칸", "근무 기록에 메모를 적는 칸") + tg("rate", "그날 단가 칸", "평소와 다른 금액으로 일한 날, 그날만 단가를 바꾸는 칸") +
+      tg("alertMinWage", "최저임금 알림", "시급으로 바꿨을 때 최저임금보다 적으면 알려 줘요") + tg("alertIns", "국민연금·건강보험 알림", "한 달에 정해진 날 수 이상 일한 사람을 알려 줘요") + tg("alertLong", "오래 일한 사람 알림", "같은 사람이 3개월 넘게 이어서 일하면 알려 줘요 (일용직 세금 방식을 쓸 수 없게 될 수 있어요)") + "</div>" +
+      '<div class="card"><h2>메뉴 보이기</h2><p class="muted small">쓰지 않는 메뉴는 숨길 수 있어요.</p>' +
+      App.pages.filter(p => p.id !== "home" && p.id !== "settings").map(p => '<label class="switch-row"><input type="checkbox" data-menu="' + p.id + '" ' + (F.menu[p.id] === false ? "" : "checked") + "><div><b>" + p.icon + " " + esc(p.name) + "</b></div></label>").join("") + "</div>";
+    el.onchange = e => {
+      const f = e.target.getAttribute("data-f"), m = e.target.getAttribute("data-menu");
+      if (f) F[f] = e.target.checked; else if (m) F.menu[m] = e.target.checked; else return;
+      DB.saveSettings(); App.toast("저장했어요.", 1200);
+      if (m && App.drawMenu) App.drawMenu();
+    };
+  }
+
+  // ───── 자료 관리 ─────
+  function dataTab(el) {
+    let size = 0; App.store.keys().forEach(k => { size += (JSON.stringify(App.store.get(k, "")) || "").length; });
+    el.innerHTML = '<div class="card"><h2>프로그램 정보</h2><p>버전: <b>' + esc(window.APP_VERSION) + "</b></p>" +
+      '<p class="muted small">지금은 시험 단계라서, 적은 내용이 <b>이 컴퓨터의 이 인터넷 창(브라우저) 안에만</b> 저장돼요. 다른 컴퓨터나 다른 브라우저에서는 보이지 않아요. 인터넷 사용 기록을 지우면 함께 지워질 수 있으니, 아래 "백업 파일 내려받기"를 가끔 눌러 두세요.</p>' +
+      "<p class='muted small'>지금 저장된 양: 근로자 " + DB.workers().length + "명 · 근무 기록 " + DB.records().length + "개 · 급여대장 " + DB.payrolls().length + "개 · 약 " + App.num(size / 1024) + "KB (5,000KB까지 쓸 수 있어요)</p></div>" +
+      '<div class="card"><h2>백업과 되살리기</h2><div class="toolbar"><button class="btn primary" data-backup>백업 파일 내려받기</button><label class="btn">백업 파일로 되살리기<input type="file" accept=".json" data-restore hidden></label></div>' +
+      '<p class="muted small">백업 파일 하나에 설정, 근로자, 근무 기록, 급여대장이 모두 들어 있어요. 다른 컴퓨터로 옮길 때도 이 파일을 쓰면 돼요.</p></div>' +
+      '<div class="card"><h2>연습용 자료</h2><div class="toolbar"><button class="btn" data-sample>연습용 자료 넣기</button></div><p class="muted small">가짜 근로자 4명과 이번 달 근무 기록을 넣어서 바로 써 볼 수 있어요.</p></div>' +
+      '<div class="card"><h2>모두 지우기</h2><div class="toolbar"><button class="btn danger" data-clear="data">근로자·근무 기록·급여대장 지우기</button><button class="btn danger" data-clear="all">설정까지 모두 지우고 처음으로</button></div><p class="muted small">지우면 되돌릴 수 없어요. 먼저 백업 파일을 내려받아 두세요.</p></div>';
+    el.onclick = e => {
+      if (e.target.closest("[data-backup]")) App.download("급여관리_백업_" + App.today() + ".json", JSON.stringify(DB.exportAll()), "application/json");
+      else if (e.target.closest("[data-sample]")) { DB.addSample(); App.toast("연습용 자료를 넣었어요."); App.refresh(); }
+      else { const c = e.target.closest("[data-clear]"); if (c) { const all = c.getAttribute("data-clear") === "all";
+        App.ask(all ? "설정까지 모두 지우고 처음 상태로 돌아갈까요?\n되돌릴 수 없어요." : "근로자, 근무 기록, 급여대장을 모두 지울까요?\n(설정은 남아요) 되돌릴 수 없어요.", "모두 지우기", true).then(ok => { if (ok) { DB.clearAll(!all); App.toast("지웠어요."); if (App.drawMenu) App.drawMenu(); App.refresh(); } }); } }
+    };
+    el.onchange = e => {
+      if (!e.target.matches("[data-restore]")) return;
+      const f = e.target.files[0]; if (!f) return;
+      f.text().then(t => {
+        let obj; try { obj = JSON.parse(t); } catch (err) { throw new Error("백업 파일을 읽을 수 없어요."); }
+        if (!obj || obj.app !== "daily-payroll") throw new Error("이 프로그램에서 만든 백업 파일이 아니에요.");
+        return App.ask("백업 파일(" + String(obj.date || "").slice(0, 10) + ")로 되살릴까요?\n지금 있는 내용은 백업 파일의 내용으로 모두 바뀌어요.", "되살리기", true).then(ok => { if (ok) { DB.importAll(obj); App.toast("되살렸어요."); if (App.drawMenu) App.drawMenu(); App.refresh(); } });
+      }).catch(err => App.toast(err.message, 4000));
+    };
+  }
+
+  App.page({
+    id: "settings", name: "설정", icon: "⚙️",
+    render(el) {
+      const wrap = f => box => { const d = document.createElement("div"); box.appendChild(d); f(d); };
+      App.tabs(el, "settings", [
+        { id: "company", name: "회사 정보", render: wrap(companyTab) },
+        { id: "fields", name: "근로자 항목", render: wrap(fieldsTab) },
+        { id: "work", name: "근무 기록", render: wrap(workTab) },
+        { id: "consts", name: "세율·기준값", render: wrap(constsTab) },
+        { id: "items", name: "계산 방법", render: wrap(itemsTab) },
+        { id: "feat", name: "기능 켜고 끄기", render: wrap(featTab) },
+        { id: "data", name: "자료 관리", render: wrap(dataTab) }
+      ]);
+    }
+  });
+})();

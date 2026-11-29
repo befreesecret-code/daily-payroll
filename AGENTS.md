@@ -17,17 +17,41 @@
 8. **사용자가 직접 해야 하는 일은 한 번에 한 단계만 알려 준다.** 사용자가 "했어"라고 답하면 다음 단계를 알려 준다.
    - 버튼을 누르면 메뉴나 목록이 나오는 경우, 거기서 무엇을 고르고 무엇을 바꿔야 하는지까지 한 번에 알려 준다. (메뉴만 열고 멈추게 하지 않는다.)
 
+## 일하는 원칙 (사용자가 정함)
+
+- 사용자가 말한 것을 가장 먼저 반영한다. 그 밖에 고치거나 더해야 할 방향은 AI가 직접 판단해서 기획·설계하고 반영한다.
+- AI가 판단해서 넣은 기능은 사용자가 직접 고치거나 끌 수 있게 만든다. (설정 → 기능 켜고 끄기, 계산 방법, 근로자 항목 등)
+- 기능을 새로 넣을 때는 시중의 ERP·일용직/프리랜서 급여 프로그램의 기능과 사용자 후기를 조사해서 좋은 점은 넣고 아쉬운 점은 피한다. 조사 내용은 `docs/조사결과.md` 에 정리한다.
+- 세율·보험료율·최저임금은 해마다 바뀐다. 기본값을 고칠 때는 공식 자료를 확인하고 `js/data.js` 의 `consts` 를 고친다.
+
 ## 구조
 
 ```
-index.html          화면 뼈대 + 불러올 파일 목록 (새 파일은 여기 목록에 추가)
-js/version.js       ★ 버전 (고칠 때마다 올리기)
-js/core.js          모든 화면이 같이 쓰는 도우미 (App.store, App.won, App.esc, App.toast)
-js/pages/<id>.js    화면 하나당 파일 하나. App.page({ id, name, icon, render(el) })
-js/update.js        새 버전 자동 감지
-js/main.js          메뉴 만들기, 화면 전환 (#home, #workers ...)
-css/app.css         모양
+index.html             화면 뼈대 + 불러올 파일 목록 (새 파일은 여기 목록에 추가)
+js/version.js          ★ 버전 (고칠 때마다 올리기)
+js/core.js             도우미: App.store, 날짜·숫자, App.modal(작은 창), App.tabs, App.toast, App.print
+js/data.js             App.DB: 설정 기본값(근로자 항목·세율·계산식·명세서 양식), 근로자·근무 기록·급여대장 저장
+js/formula.js          App.Formula: 계산식 풀이기 (eval 을 쓰지 않는다)
+js/calc.js             App.Calc: 급여 계산 (기본급 → 지급 항목 → 공제 항목)
+js/xlsx-lite.js        App.Xlsx: 엑셀(.xlsx) 읽기·만들기, 붙여넣은 글자 읽기 (바깥 프로그램 없이 직접 만든 것)
+js/pages/home.js       홈 (요약, 알림, 바로 하기)
+js/pages/workers.js    근로자 관리 (빠른 등록, 엑셀 등록)
+js/pages/attendance.js 근무 기록 (출역표, 달력, 전표 입력, 엑셀 올리기, 기록 목록)
+js/pages/payroll.js    급여 계산 (기간 선택, 사람별 고치기, 확정 저장)
+js/pages/reports.js    명세서·출력 (급여대장, 급여명세서, 양식 편집, 신고 자료, 집계)
+js/pages/settings.js   설정 (회사, 근로자 항목, 근무 기록, 세율, 계산 방법, 기능 켜고 끄기, 자료 관리)
+js/update.js           새 버전 자동 감지
+js/main.js             메뉴 만들기, 화면 전환 (#home, #workers ...)
+css/app.css            모양
+docs/조사결과.md        다른 프로그램 기능·후기·세법 조사 정리
 ```
+
+## 자료 모양
+
+- 근로자: `{ id, name, type(구분 id), payType(daily/hourly/weekly/monthly), rate, active, ...항목 id별 값 }`
+- 근무 기록: `{ id, date("YYYY-MM-DD"), wid, days?, hours?, rate?(그날 단가), site?, memo?, slip?(전표 번호) }`
+- 급여대장: `{ id, title, from, to, payDate, rows:[{ worker(복사본), basic, lines, payTotal, dedTotal, net, paid }] }` — 저장할 때의 금액을 그대로 보관한다.
+- 계산식에서 쓰는 이름은 설정의 세율·기준값(`consts`) 이름, 계산 항목 이름, 그리고 `App.Calc.varList()` 에 있는 것들이다.
 
 ## 새 화면 추가 방법
 

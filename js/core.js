@@ -1,68 +1,216 @@
 // 모든 화면이 같이 쓰는 도우미
 window.App = (function () {
-  var pages = [];
+  const pages = [];
 
   // 화면 등록. js/pages/*.js 에서 App.page({...}) 로 부른다.
-  function page(def) {
-    pages.push(def);
-  }
+  function page(def) { pages.push(def); }
 
-  // 저장 (지금은 이 컴퓨터의 브라우저 안에만 저장된다)
-  var PREFIX = "daily-payroll:";
-  var store = {
-    get: function (key, fallback) {
+  // ───── 저장 (지금은 이 컴퓨터의 브라우저 안에만 저장된다) ─────
+  const PREFIX = "daily-payroll:";
+  const store = {
+    get(key, fallback) {
       try {
-        var v = localStorage.getItem(PREFIX + key);
+        const v = localStorage.getItem(PREFIX + key);
         return v === null ? fallback : JSON.parse(v);
-      } catch (e) {
-        return fallback;
-      }
+      } catch (e) { return fallback; }
     },
-    set: function (key, value) {
+    set(key, value) {
+      try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); return true; }
+      catch (e) { toast("저장하지 못했어요. 저장 공간이 꽉 찼을 수 있어요."); return false; }
+    },
+    remove(key) { try { localStorage.removeItem(PREFIX + key); } catch (e) {} },
+    keys() {
+      const out = [];
       try {
-        localStorage.setItem(PREFIX + key, JSON.stringify(value));
-        return true;
-      } catch (e) {
-        toast("저장하지 못했어요.");
-        return false;
-      }
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k.indexOf(PREFIX) === 0) out.push(k.slice(PREFIX.length));
+        }
+      } catch (e) {}
+      return out;
     }
   };
 
-  // 금액 표시: 123456 → "123,456원"
-  function won(n) {
-    return (Math.round(Number(n) || 0)).toLocaleString("ko-KR") + "원";
-  }
-
-  // HTML 안전하게 넣기
+  // ───── 글자·숫자 ─────
   function esc(s) {
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
+  function num(n) { return (Math.round(Number(n) || 0)).toLocaleString("ko-KR"); }
+  function won(n) { return num(n) + "원"; }
+  // 소수도 보이게 (공수 0.5 등). 쓸모없는 0은 뺀다.
+  function dec(n) {
+    const v = Number(n) || 0;
+    return (Math.round(v * 100) / 100).toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+  }
+  // "1,500원" → 1500. 빈칸이면 null
+  function toNum(s) {
+    if (s === null || s === undefined) return null;
+    if (typeof s === "number") return isFinite(s) ? s : null;
+    const t = String(s).replace(/[,\s원]/g, "");
+    if (t === "") return null;
+    const v = Number(t);
+    return isFinite(v) ? v : null;
+  }
+  function uid(p) { return (p || "") + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
-  // 아래쪽에 잠깐 뜨는 알림
-  var toastTimer;
+  // ───── 날짜 (모두 "2026-11-29" 같은 글자로 다룬다) ─────
+  const DOW = ["일", "월", "화", "수", "목", "금", "토"];
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function ymd(d) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+  function toDate(s) { const p = s.split("-"); return new Date(+p[0], +p[1] - 1, +(p[2] || 1)); }
+  function today() { return ymd(new Date()); }
+  function thisMonth() { return today().slice(0, 7); }
+  function monthDays(ym) { const p = ym.split("-"); return new Date(+p[0], +p[1], 0).getDate(); }
+  function addDays(s, n) { const d = toDate(s); d.setDate(d.getDate() + n); return ymd(d); }
+  function addMonths(ym, n) { const p = ym.split("-"); const d = new Date(+p[0], +p[1] - 1 + n, 1); return ymd(d).slice(0, 7); }
+  function dow(s) { return toDate(s).getDay(); }
+  function weekStartOf(s, ws) { const d = dow(s); return addDays(s, -((d - (ws || 0) + 7) % 7)); }
+  function monthLabel(ym) { const p = ym.split("-"); return p[0] + "년 " + (+p[1]) + "월"; }
+  function dateLabel(s) { if (!s) return ""; const p = s.split("-"); return (+p[1]) + "월 " + (+p[2]) + "일(" + DOW[dow(s)] + ")"; }
+  // 여러 모양의 날짜를 "YYYY-MM-DD" 로 바꾼다. 못 바꾸면 null
+  function normDate(v) {
+    if (v === null || v === undefined || v === "") return null;
+    if (v instanceof Date) return isNaN(v) ? null : ymd(v);
+    if (typeof v === "number") {
+      if (v > 20000 && v < 80000) { // 엑셀 날짜 숫자
+        const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000);
+        return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
+      }
+      v = String(v);
+    }
+    let s = String(v).trim().replace(/\(.*?\)/g, "").replace(/\s*(년|월)\s*/g, "-").replace(/일/g, "").trim();
+    let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/);
+    if (!m) { const m8 = s.match(/^(\d{4})(\d{2})(\d{2})$/); if (m8) m = m8; }
+    if (!m) {
+      const m2 = s.match(/^(\d{1,2})[-./](\d{1,2})$/);
+      if (m2) m = [null, String(new Date().getFullYear()), m2[1], m2[2]];
+    }
+    if (!m) {
+      const m3 = s.match(/^(\d{2})[-./](\d{1,2})[-./](\d{1,2})$/);
+      if (m3) m = [null, "20" + m3[1], m3[2], m3[3]];
+    }
+    if (!m) return null;
+    const y = +m[1], mo = +m[2], d = +m[3];
+    if (mo < 1 || mo > 12 || d < 1 || d > new Date(y, mo, 0).getDate()) return null;
+    return y + "-" + pad2(mo) + "-" + pad2(d);
+  }
+
+  // ───── 알림 ─────
+  let toastTimer;
   function toast(msg, ms) {
-    var el = document.getElementById("toast");
+    const el = document.getElementById("toast");
     if (!el) return;
     el.textContent = msg;
     el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove("show"); }, ms || 2500);
+    toastTimer = setTimeout(() => el.classList.remove("show"), ms || 2500);
   }
 
-  // 아직 안 만든 화면에 보여줄 안내 상자
-  function comingSoon(items) {
-    var list = (items || []).map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("");
-    return (
-      '<div class="card soon">' +
-        '<div class="soon-badge">준비 중</div>' +
-        "<p>이 화면은 앞으로 하나씩 만들어 갈 예정이에요.</p>" +
-        (list ? '<p class="muted">들어갈 수 있는 기능 예시</p><ul>' + list + "</ul>" : "") +
-      "</div>"
-    );
+  // ───── 작은 창(팝업) ─────
+  // modal({ title, body(글자 또는 요소), buttons:[{label, primary, danger, onClick(api)}], wide })
+  function modal(opt) {
+    const wrap = document.createElement("div");
+    wrap.className = "modal-wrap";
+    wrap.innerHTML =
+      '<div class="modal ' + (opt.wide ? "wide" : "") + '">' +
+        '<div class="modal-head"><h3>' + esc(opt.title || "") + '</h3><button class="modal-x" aria-label="닫기">✕</button></div>' +
+        '<div class="modal-body"></div><div class="modal-foot"></div>' +
+      "</div>";
+    const body = wrap.querySelector(".modal-body");
+    const foot = wrap.querySelector(".modal-foot");
+    if (typeof opt.body === "string") body.innerHTML = opt.body; else if (opt.body) body.appendChild(opt.body);
+    const api = {
+      el: wrap, body: body,
+      close() {
+        document.removeEventListener("keydown", onKey);
+        wrap.remove();
+        if (opt.onClose) opt.onClose();
+      }
+    };
+    (opt.buttons || [{ label: "닫기" }]).forEach(b => {
+      const btn = document.createElement("button");
+      btn.className = "btn" + (b.primary ? " primary" : "") + (b.danger ? " danger" : "");
+      btn.textContent = b.label;
+      btn.addEventListener("click", () => { if (b.onClick) b.onClick(api); else api.close(); });
+      if (b.left) btn.style.marginRight = "auto";
+      foot.appendChild(btn);
+    });
+    function onKey(e) {
+      const all = document.querySelectorAll(".modal-wrap");
+      if (e.key === "Escape" && all[all.length - 1] === wrap) api.close();
+    }
+    document.addEventListener("keydown", onKey);
+    wrap.querySelector(".modal-x").addEventListener("click", api.close);
+    document.body.appendChild(wrap);
+    const first = body.querySelector("input:not([type=hidden]),select,textarea");
+    if (first && !opt.noFocus) setTimeout(() => first.focus(), 30);
+    return api;
+  }
+  // "정말 지울까요?" 같은 확인 창. 약속(Promise)으로 true/false 를 돌려준다.
+  function ask(msg, okLabel, danger) {
+    return new Promise(resolve => {
+      let done = false;
+      modal({
+        title: "확인",
+        body: '<p style="white-space:pre-line">' + esc(msg) + "</p>",
+        noFocus: true,
+        onClose() { if (!done) resolve(false); },
+        buttons: [
+          { label: "아니요" },
+          { label: okLabel || "네", primary: !danger, danger: !!danger, onClick(a) { done = true; a.close(); resolve(true); } }
+        ]
+      });
+    });
   }
 
-  return { pages: pages, page: page, store: store, won: won, esc: esc, toast: toast, comingSoon: comingSoon };
+  // ───── 파일 내려받기 ─────
+  function download(name, content, mime) {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mime || "application/octet-stream" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // ───── 탭 (한 화면 안의 작은 메뉴) ─────
+  const tabMemo = {};
+  function tabs(el, key, list) {
+    let cur = tabMemo[key] || list[0].id;
+    if (!list.some(t => t.id === cur)) cur = list[0].id;
+    el.innerHTML = '<div class="tabs"></div><div class="tab-body"></div>';
+    const bar = el.firstChild, body = el.lastChild;
+    function draw() {
+      bar.innerHTML = list.map(t => '<button class="tab' + (t.id === cur ? " active" : "") + '" data-id="' + t.id + '">' + esc(t.name) + "</button>").join("");
+      body.innerHTML = "";
+      list.filter(t => t.id === cur)[0].render(body);
+    }
+    bar.addEventListener("click", e => {
+      const b = e.target.closest(".tab");
+      if (!b) return;
+      cur = b.getAttribute("data-id"); tabMemo[key] = cur; draw();
+    });
+    draw();
+    return { show(id) { cur = id; tabMemo[key] = id; draw(); }, redraw: draw };
+  }
+  function setTab(key, id) { tabMemo[key] = id; }
+
+  // ───── 인쇄 ─────
+  function print(html) {
+    let area = document.getElementById("print-area");
+    if (!area) { area = document.createElement("div"); area.id = "print-area"; document.body.appendChild(area); }
+    area.innerHTML = html;
+    setTimeout(() => window.print(), 100);
+  }
+
+  // 지금 화면 다시 그리기
+  function refresh() { window.dispatchEvent(new Event("hashchange")); }
+
+  return {
+    pages, page, store, esc, num, won, dec, toNum, uid, toast, modal, ask, download, tabs, setTab, print, refresh,
+    DOW, pad2, ymd, toDate, today, thisMonth, monthDays, addDays, addMonths, dow, weekStartOf, monthLabel, dateLabel, normDate
+  };
 })();

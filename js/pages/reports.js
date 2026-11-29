@@ -1,8 +1,264 @@
-App.page({
-  id: "reports",
-  name: "명세서·출력",
-  icon: "🖨️",
-  render: function (el) {
-    el.innerHTML = App.comingSoon(["급여명세서 인쇄", "급여대장 엑셀 저장", "신고용 자료"]);
+// 명세서·출력: 급여대장, 급여명세서 인쇄, 명세서 양식 편집(워드처럼), 신고 자료, 집계
+(function () {
+  const DB = App.DB, Calc = App.Calc, esc = App.esc;
+  const st = { pid: "", ym: App.thisMonth(), year: App.today().slice(0, 4) };
+
+  // ───── 급여명세서 만들기 ─────
+  const Slip = {
+    // 양식에 넣을 수 있는 정보 이름들
+    names() {
+      const S = DB.settings();
+      return {
+        "회사·기간": ["회사명", "사업자번호", "대표자", "회사주소", "회사전화", "기간", "지급일"],
+        "근로자": ["이름", "구분", "급여형태", "단가"].concat(S.fields.filter(f => ["name", "type", "payType", "rate"].indexOf(f.id) < 0).map(f => f.label.replace(/\s/g, ""))),
+        "근무·금액": ["근무일수", "공수", "근무시간", "지급합계", "공제합계", "실지급액"].concat(S.items.map(i => Calc.varName(i.name)).filter((v, i, a) => a.indexOf(v) === i)),
+        "표": ["지급내역표", "공제내역표", "근무내역표", "계산방법"]
+      };
+    },
+    render(tpl, pr, row) {
+      const S = DB.settings(), w = row.worker, c = S.company, v = {};
+      Object.assign(v, { 회사명: c.name, 사업자번호: c.bizNo, 대표자: c.ceo, 회사주소: c.address, 회사전화: c.phone,
+        기간: pr.from === pr.to ? pr.from : pr.from + " ~ " + pr.to, 지급일: pr.payDate,
+        이름: w.name, 구분: DB.typeName(w.type), 급여형태: DB.payTypeName(w.payType), 단가: App.won(w.rate),
+        근무일수: row.basic.workDays + "일", 공수: App.dec(row.basic.sumDays), 근무시간: row.basic.sumHours ? App.dec(row.basic.sumHours) + "시간" : "-",
+        지급합계: App.won(row.payTotal), 공제합계: App.won(row.dedTotal), 실지급액: App.won(row.net) });
+      S.fields.forEach(f => { const k = f.label.replace(/\s/g, ""); if (!(k in v)) v[k] = w[f.id] === undefined ? "" : (f.type === "money" ? App.won(w[f.id]) : w[f.id]); });
+      S.items.forEach(i => { const k = Calc.varName(i.name); if (!(k in v)) v[k] = App.won(0); });
+      row.lines.forEach(l => { v[Calc.varName(l.name)] = App.won(row.lines.filter(x => x.name === l.name).reduce((s, x) => s + x.amount, 0)); });
+      const tbl = kind => {
+        const ls = row.lines.filter(l => l.kind === kind && (l.amount || l.id === "basic"));
+        return '<table><thead><tr><th>항목</th><th>금액</th></tr></thead><tbody>' + (ls.length ? ls.map(l => "<tr><td>" + esc(l.name) + '</td><td style="text-align:right">' + App.won(l.amount) + "</td></tr>").join("") : '<tr><td colspan="2" style="text-align:center">없음</td></tr>') + "</tbody></table>";
+      };
+      const blocks = {
+        지급내역표: tbl("pay"), 공제내역표: tbl("ded"),
+        근무내역표: '<table><thead><tr><th>날짜</th><th>일수</th><th>시간</th><th>근무 장소</th></tr></thead><tbody>' + row.basic.days.map(d => "<tr><td>" + App.dateLabel(d.date) + '</td><td style="text-align:center">' + (d.days ? App.dec(d.days) : "") + '</td><td style="text-align:center">' + (d.hours ? App.dec(d.hours) : "") + "</td><td>" + esc(d.sites.join(", ")) + "</td></tr>").join("") + "</tbody></table>",
+        계산방법: "<ul>" + (row.explain || []).map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>"
+      };
+      return String(tpl || "").replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (m, k) => {
+        k = k.replace(/\s/g, "");
+        if (k in blocks) return blocks[k];
+        return k in v ? esc(v[k] === null || v[k] === undefined ? "" : v[k]) : "";
+      });
+    },
+    // 미리보기용 가짜 자료
+    sample() {
+      const S = DB.settings();
+      const w = { id: "x", name: "홍길동", type: "daily", payType: "daily", rate: 200000, birth: "1980-05-17", phone: "010-1234-5678" };
+      const recs = [1, 2, 3, 4, 5].map(d => ({ date: App.thisMonth() + "-0" + d, wid: "x", days: 1, site: "1현장" }));
+      const r = Calc.compute(w, recs, S, {}); r.worker = w; r.explain = Calc.explain(r);
+      return { pr: { from: App.thisMonth() + "-01", to: App.thisMonth() + "-05", payDate: App.today() }, row: r };
+    }
+  };
+  App.Slip = Slip;
+
+  function payrollPicker() {
+    const list = DB.payrolls().slice().reverse();
+    if (!list.some(p => p.id === st.pid)) st.pid = list.length ? list[0].id : "";
+    return '<select data-pid>' + list.map(p => '<option value="' + p.id + '"' + (p.id === st.pid ? " selected" : "") + ">" + esc(p.title) + " (" + p.rows.length + "명, " + p.from + " ~ " + p.to + ")</option>").join("") + "</select>";
   }
-});
+  const curPayroll = () => DB.payrolls().filter(p => p.id === st.pid)[0] || null;
+  const noPayroll = '<p class="empty">저장된 급여대장이 없어요. <a href="#payroll">급여 계산</a>에서 <b>급여 확정 저장</b>을 누르면 여기에 나타나요.</p>';
+
+  // ───── 1. 급여대장 ─────
+  function ledgerTab(el) {
+    function draw() {
+      if (!DB.payrolls().length) { el.innerHTML = noPayroll; return; }
+      const picker = payrollPicker(), pr = curPayroll();
+      const L = App.Payroll.ledger(pr.rows);
+      const paid = pr.rows.filter(r => r.paid), left = pr.rows.filter(r => !r.paid).reduce((s, r) => s + r.net, 0);
+      el.innerHTML = '<div class="toolbar">' + picker + '<span class="grow"></span><button class="btn" data-print>인쇄</button><button class="btn" data-xlsx>엑셀로 내려받기</button><button class="btn" data-bank>이체 목록 엑셀</button><button class="btn danger" data-del>이 급여대장 지우기</button></div>' +
+        '<p class="sum-line">급여 주는 날 <b>' + esc(pr.payDate) + "</b> · 준 사람 <b>" + paid.length + " / " + pr.rows.length + "명</b> · 아직 안 준 돈 <b>" + App.won(left) + '</b> <button class="btn small" data-allpaid>모두 줬어요</button></p>' +
+        '<div class="table-wrap">' + App.Payroll.ledgerHtml(L, { pre: { head: "줬어요", cell: i => '<input type="checkbox" data-paid="' + i + '" ' + (pr.rows[i].paid ? "checked" : "") + ">" } }) + "</div>" +
+        '<p class="muted small">돈을 준 사람은 "줬어요" 칸을 눌러 표시해 두세요. 이 급여대장은 저장할 때의 금액 그대로예요. 다시 계산하려면 급여 계산에서 새로 저장해 주세요.</p>';
+    }
+    el.onchange = e => {
+      if (e.target.matches("[data-pid]")) { st.pid = e.target.value; draw(); }
+      if (e.target.matches("[data-paid]")) { curPayroll().rows[+e.target.getAttribute("data-paid")].paid = e.target.checked; DB.savePayrolls(); draw(); }
+    };
+    el.onclick = e => {
+      const pr = curPayroll(); if (!pr) return;
+      const L = App.Payroll.ledger(pr.rows);
+      if (e.target.closest("[data-allpaid]")) { pr.rows.forEach(r => r.paid = true); DB.savePayrolls(); draw(); }
+      else if (e.target.closest("[data-xlsx]")) App.Xlsx.save("급여대장_" + pr.from + "_" + pr.to + ".xlsx", [{ name: "급여대장", rows: [L.head].concat(L.body, [L.total]) }]);
+      else if (e.target.closest("[data-bank]")) {
+        const miss = pr.rows.filter(r => !r.worker.account).length;
+        App.Xlsx.save("이체목록_" + pr.payDate + ".xlsx", [{ name: "이체", rows: [["은행", "계좌번호", "받는 사람", "금액", "메모"]].concat(pr.rows.filter(r => r.net > 0).map(r => [r.worker.bank || "", r.worker.account || "", r.worker.name, r.net, pr.title])) }]);
+        if (miss) App.toast("계좌번호가 없는 사람이 " + miss + "명 있어요. 설정 → 근로자 항목에서 '은행', '계좌번호'를 켜고 적어 주세요.", 5000);
+      }
+      else if (e.target.closest("[data-print]")) App.print('<div class="print-doc"><h2>' + esc(pr.title) + "</h2><p>" + esc(DB.settings().company.name) + " · " + pr.from + " ~ " + pr.to + " · 급여 주는 날 " + esc(pr.payDate) + "</p>" + App.Payroll.ledgerHtml(L) + "</div>");
+      else if (e.target.closest("[data-del]")) App.ask("'" + pr.title + "' 급여대장을 지울까요?\n(근무 기록은 지워지지 않아요)", "지우기", true).then(ok => { if (ok) { const a = DB.payrolls(); a.splice(a.indexOf(pr), 1); DB.savePayrolls(); draw(); } });
+    };
+    draw();
+  }
+
+  // ───── 2. 급여명세서 인쇄 ─────
+  function slipTab(el) {
+    let pick = {}, view = 0;
+    function draw() {
+      if (!DB.payrolls().length) { el.innerHTML = noPayroll; return; }
+      const picker = payrollPicker(), pr = curPayroll(), tpl = DB.settings().template;
+      if (view >= pr.rows.length) view = 0;
+      el.innerHTML = '<div class="toolbar">' + picker + '<span class="grow"></span><button class="btn" data-edit>양식 고치기</button><button class="btn primary" data-print>고른 사람 인쇄 / PDF 저장</button></div>' +
+        '<div class="slip-layout"><div class="card slip-people"><label class="check"><input type="checkbox" data-all checked> <b>모두 고르기</b></label>' +
+        pr.rows.map((r, i) => '<div class="person' + (i === view ? " on" : "") + '" data-i="' + i + '"><input type="checkbox" data-ck="' + i + '" ' + (pick[i] === false ? "" : "checked") + "> <span>" + esc(r.worker.name) + '</span><small class="muted">' + App.won(r.net) + "</small></div>").join("") + "</div>" +
+        '<div class="slip-paper"><div class="slip">' + Slip.render(tpl, pr, pr.rows[view]) + "</div></div></div>" +
+        '<p class="muted small">이름을 누르면 그 사람의 명세서를 미리 볼 수 있어요. 인쇄 창에서 "PDF로 저장"을 고르면 파일로 남길 수 있어요. 문자나 카카오톡으로 보낼 때는 PDF로 저장해서 보내 주세요.</p>';
+    }
+    el.onchange = e => {
+      if (e.target.matches("[data-pid]")) { st.pid = e.target.value; pick = {}; view = 0; draw(); }
+      else if (e.target.matches("[data-all]")) { const pr = curPayroll(); pr.rows.forEach((r, i) => pick[i] = e.target.checked); el.querySelectorAll("[data-ck]").forEach(c => c.checked = e.target.checked); }
+      else if (e.target.matches("[data-ck]")) pick[e.target.getAttribute("data-ck")] = e.target.checked;
+    };
+    el.onclick = e => {
+      if (e.target.closest("[data-edit]")) { App.setTab("reports", "tpl"); App.refresh(); return; }
+      if (e.target.closest("[data-print]")) {
+        const pr = curPayroll(), tpl = DB.settings().template;
+        const rows = pr.rows.filter((r, i) => pick[i] !== false);
+        if (!rows.length) { App.toast("인쇄할 사람을 골라 주세요."); return; }
+        App.print(rows.map(r => '<div class="slip slip-page">' + Slip.render(tpl, pr, r) + "</div>").join("")); return;
+      }
+      const p = e.target.closest(".person");
+      if (p && !e.target.matches("input")) { view = +p.getAttribute("data-i"); draw(); }
+    };
+    draw();
+  }
+
+  // ───── 3. 명세서 양식 편집 (워드처럼) ─────
+  function tplTab(el) {
+    const S = DB.settings();
+    const names = Slip.names();
+    el.innerHTML =
+      '<div class="editor-bar">' +
+        '<button data-cmd="bold" title="굵게"><b>가</b></button><button data-cmd="italic" title="기울임"><i>가</i></button><button data-cmd="underline" title="밑줄"><u>가</u></button>' +
+        '<select data-size title="글자 크기"><option value="">크기</option><option value="1">아주 작게</option><option value="2">작게</option><option value="3">보통</option><option value="4">조금 크게</option><option value="5">크게</option><option value="6">아주 크게</option></select>' +
+        '<label class="color" title="글자 색">색<input type="color" data-color value="#d32f2f"></label>' +
+        '<span class="sep"></span>' +
+        '<button data-cmd="justifyLeft" title="왼쪽">⬅</button><button data-cmd="justifyCenter" title="가운데">⬌</button><button data-cmd="justifyRight" title="오른쪽">➡</button>' +
+        '<span class="sep"></span>' +
+        '<button data-block="h1">큰 제목</button><button data-block="h3">작은 제목</button><button data-block="p">보통 글</button>' +
+        '<span class="sep"></span>' +
+        '<button data-table>표 넣기</button><button data-row="add">줄 추가</button><button data-row="del">줄 삭제</button><button data-col="add">칸 추가</button><button data-col="del">칸 삭제</button><button data-hr>가로줄</button>' +
+        '<span class="sep"></span>' +
+        '<select data-ins><option value="">＋ 정보 넣기</option>' + Object.keys(names).map(g => '<optgroup label="' + g + '">' + names[g].map(n => "<option>" + esc(n) + "</option>").join("") + "</optgroup>").join("") + "</select>" +
+        '<span class="sep"></span><button data-cmd="undo" title="되돌리기">↩</button><button data-cmd="redo" title="다시 하기">↪</button>' +
+      "</div>" +
+      '<div class="slip-layout two-papers"><div><p class="muted small">✏️ 여기를 눌러 워드처럼 고쳐요. <b>{{이름}}</b> 처럼 생긴 글자는 명세서를 뽑을 때 진짜 내용으로 바뀌어요.</p><div class="slip-paper"><div class="slip" contenteditable="true" data-ed></div></div></div>' +
+      '<div><p class="muted small">👀 미리보기 (연습용 자료로 채운 모습)</p><div class="slip-paper"><div class="slip" data-pv></div></div></div></div>' +
+      '<div class="toolbar"><button class="btn danger" data-reset>처음 양식으로 되돌리기</button><span class="grow"></span><span class="muted small" data-state></span><button class="btn primary" data-save>양식 저장</button></div>';
+    const ed = el.querySelector("[data-ed]"), pv = el.querySelector("[data-pv]"), state = el.querySelector("[data-state]");
+    ed.innerHTML = S.template;
+    const sample = Slip.sample();
+    let range = null, dirty = false;
+    const preview = () => { pv.innerHTML = Slip.render(ed.innerHTML, sample.pr, sample.row); };
+    const changed = () => { dirty = true; state.textContent = "아직 저장하지 않았어요"; preview(); };
+    const keep = () => { const s = window.getSelection(); if (s.rangeCount && ed.contains(s.anchorNode)) range = s.getRangeAt(0).cloneRange(); };
+    const back = () => { ed.focus(); if (range) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(range); } };
+    const cmd = (c, v) => { back(); document.execCommand(c, false, v); keep(); changed(); };
+    const cellAt = () => { let n = range ? range.startContainer : null; while (n && n !== ed) { if (n.nodeType === 1 && (n.tagName === "TD" || n.tagName === "TH")) return n; n = n.parentNode; } return null; };
+    ed.addEventListener("keyup", keep); ed.addEventListener("mouseup", keep); ed.addEventListener("input", changed);
+    el.querySelector(".editor-bar").addEventListener("mousedown", e => { if (e.target.closest("button")) e.preventDefault(); });
+    el.onclick = e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.hasAttribute("data-cmd")) cmd(b.getAttribute("data-cmd"));
+      else if (b.hasAttribute("data-block")) cmd("formatBlock", "<" + b.getAttribute("data-block") + ">");
+      else if (b.hasAttribute("data-hr")) cmd("insertHorizontalRule");
+      else if (b.hasAttribute("data-table")) {
+        App.modal({ title: "표 넣기", body: '<div class="form"><label class="row"><span>줄 수</span><input class="num" data-r value="3"></label><label class="row"><span>칸 수</span><input class="num" data-c value="2"></label></div>', buttons: [{ label: "취소" }, { label: "넣기", primary: true, onClick(m) {
+          const r = Math.min(30, Math.max(1, App.toNum(m.body.querySelector("[data-r]").value) || 3)), c = Math.min(10, Math.max(1, App.toNum(m.body.querySelector("[data-c]").value) || 2));
+          let h = "<table><tbody>"; for (let i = 0; i < r; i++) { h += "<tr>"; for (let j = 0; j < c; j++) h += i === 0 ? "<th>제목</th>" : "<td>&nbsp;</td>"; h += "</tr>"; } h += "</tbody></table><p><br></p>";
+          m.close(); cmd("insertHTML", h);
+        } }] });
+      }
+      else if (b.hasAttribute("data-row") || b.hasAttribute("data-col")) {
+        const td = cellAt(); if (!td) { App.toast("먼저 표 안의 칸을 눌러 주세요."); return; }
+        const tr = td.parentNode, tb = tr.parentNode, ci = Array.prototype.indexOf.call(tr.children, td);
+        if (b.getAttribute("data-row") === "add") { const n = tr.cloneNode(true); Array.prototype.forEach.call(n.children, c => c.innerHTML = "&nbsp;"); tb.insertBefore(n, tr.nextSibling); }
+        else if (b.getAttribute("data-row") === "del") { if (tb.children.length > 1) tr.remove(); else tr.closest("table").remove(); range = null; }
+        else if (b.getAttribute("data-col") === "add") Array.prototype.forEach.call(tr.closest("table").querySelectorAll("tr"), r => { const ref = r.children[ci]; if (!ref) return; const n = document.createElement(ref.tagName); n.innerHTML = "&nbsp;"; r.insertBefore(n, ref.nextSibling); });
+        else { Array.prototype.forEach.call(tr.closest("table").querySelectorAll("tr"), r => { if (r.children.length > 1 && r.children[ci]) r.children[ci].remove(); }); range = null; }
+        changed();
+      }
+      else if (b.hasAttribute("data-save")) { S.template = ed.innerHTML; DB.saveSettings(); dirty = false; state.textContent = "저장했어요 ✓"; App.toast("양식을 저장했어요."); }
+      else if (b.hasAttribute("data-reset")) App.ask("처음 양식으로 되돌릴까요?\n지금까지 고친 양식은 사라져요.", "되돌리기", true).then(ok => { if (ok) { ed.innerHTML = DB.DEFAULT_TEMPLATE; S.template = DB.DEFAULT_TEMPLATE; DB.saveSettings(); preview(); state.textContent = "처음 양식으로 되돌렸어요"; } });
+    };
+    el.onchange = e => {
+      const t = e.target;
+      if (t.matches("[data-size]") && t.value) { cmd("fontSize", t.value); t.value = ""; }
+      else if (t.matches("[data-color]")) cmd("foreColor", t.value);
+      else if (t.matches("[data-ins]") && t.value) { cmd("insertText", "{{" + t.value + "}}"); t.value = ""; }
+    };
+    preview();
+  }
+
+  // ───── 4. 신고 자료 ─────
+  function filingTab(el) {
+    function data() {
+      const ym = st.ym, p = { from: ym + "-01", to: ym + "-" + App.pad2(App.monthDays(ym)) };
+      const res = Calc.run(p);
+      const amt = (r, id) => r.lines.filter(l => l.name === id).reduce((s, l) => s + l.amount, 0);
+      const daily = res.filter(r => r.worker.type === "daily").map(r => [r.worker.name, r.worker.rrn || "", r.worker.phone || "", r.basic.days.map(d => +d.date.slice(8)).join(", "), r.basic.workDays, r.basic.sumHours || "", r.payTotal, r.nontax, amt(r, "소득세"), amt(r, "지방소득세"), amt(r, "고용보험")]);
+      const free = res.filter(r => r.worker.type === "free").map(r => [r.worker.name, r.worker.rrn || "", r.payTotal, amt(r, "소득세"), amt(r, "지방소득세")]);
+      return { daily, free, dh: ["이름", "주민등록번호", "연락처", "일한 날짜", "근로일수", "근로시간", "보수총액(지급액)", "비과세", "소득세", "지방소득세", "고용보험"], fh: ["이름", "주민등록번호", "지급액", "소득세", "지방소득세"] };
+    }
+    function tbl(head, rows) {
+      if (!rows.length) return '<p class="empty">해당하는 사람이 없어요.</p>';
+      return '<div class="table-wrap"><table class="tbl"><thead><tr>' + head.map(h => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>" + rows.map(r => "<tr>" + r.map((c, i) => "<td" + (typeof c === "number" ? ' class="r"' : "") + ">" + (typeof c === "number" ? App.num(c) : esc(c)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>";
+    }
+    function draw() {
+      const d = data(), next = App.addMonths(st.ym, 1), nm = +next.slice(5);
+      el.innerHTML = '<div class="toolbar"><div class="month-nav"><button class="btn icon" data-m="-1">◀</button><b>' + App.monthLabel(st.ym) + '</b><button class="btn icon" data-m="1">▶</button></div><span class="grow"></span><button class="btn" data-xlsx>엑셀로 내려받기</button></div>' +
+        '<div class="info-box"><b>' + App.monthLabel(st.ym) + " 일한 것, 언제까지 신고하나요?</b><ul>" +
+        "<li><b>" + nm + "월 15일까지</b> — 근로내용확인신고 (근로복지공단 고용·산재보험 토탈서비스)</li>" +
+        "<li><b>" + nm + "월 말일까지</b> — 일용근로소득 지급명세서 (국세청 홈택스). 급여를 준 달의 다음 달 말일이에요. 세금이 0원이어도 내야 해요.</li>" +
+        "<li><b>" + nm + "월 10일까지</b> — 뗀 세금(원천세) 신고·납부 (홈택스)</li></ul>" +
+        '<span class="small">이 표는 신고할 때 옮겨 적기 쉽게 정리한 것이에요. 실제 신고는 홈택스·토탈서비스에서 직접 하거나 세무사에게 맡겨 주세요. 주민등록번호 칸이 비어 있으면 설정 → 근로자 항목에서 "주민등록번호"를 켜고 적어 주세요.</span></div>' +
+        "<h3>일용직</h3>" + tbl(d.dh, d.daily) + "<h3>프리랜서 (사업소득 3.3%)</h3>" + tbl(d.fh, d.free);
+    }
+    el.onclick = e => {
+      const m = e.target.closest("[data-m]"); if (m) { st.ym = App.addMonths(st.ym, +m.getAttribute("data-m")); draw(); return; }
+      if (e.target.closest("[data-xlsx]")) { const d = data(); App.Xlsx.save("신고자료_" + st.ym + ".xlsx", [{ name: "일용직", rows: [d.dh].concat(d.daily) }, { name: "프리랜서", rows: [d.fh].concat(d.free) }]); }
+    };
+    draw();
+  }
+
+  // ───── 5. 집계 ─────
+  function sumTab(el) {
+    const S = DB.settings();
+    function draw() {
+      const ym = st.ym, recs = DB.recordsBetween(ym + "-01", ym + "-31");
+      const site = {};
+      recs.forEach(r => {
+        const k = r.site || "(장소 없음)", w = DB.worker(r.wid); if (!w) return;
+        const s = site[k] || (site[k] = { people: {}, days: 0, hours: 0, amt: 0 });
+        s.people[r.wid] = 1; s.days += Number(r.days) || 0; s.hours += Number(r.hours) || 0; s.amt += Calc.recAmount(r, w, S);
+      });
+      const sk = Object.keys(site).sort();
+      // 올해 사람별·달별 금액
+      const y = st.year, all = DB.recordsBetween(y + "-01-01", y + "-12-31"), byW = {};
+      all.forEach(r => { const m = +r.date.slice(5, 7); ((byW[r.wid] || (byW[r.wid] = {}))[m] || (byW[r.wid][m] = [])).push(r); });
+      const yrows = DB.workers().filter(w => byW[w.id]).map(w => { const a = []; let t = 0; for (let m = 1; m <= 12; m++) { const v = byW[w.id][m] ? Calc.basic(w, byW[w.id][m], S).amount : 0; a.push(v); t += v; } return { w, a, t }; });
+      el.innerHTML = '<div class="toolbar"><div class="month-nav"><button class="btn icon" data-m="-1">◀</button><b>' + App.monthLabel(ym) + '</b><button class="btn icon" data-m="1">▶</button></div></div>' +
+        "<h3>근무 장소별 (" + App.monthLabel(ym) + ")</h3>" +
+        (sk.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>근무 장소</th><th>사람 수</th><th>일수 합</th><th>시간 합</th><th>금액(기본급)</th></tr></thead><tbody>' + sk.map(k => "<tr><td>" + esc(k) + "</td><td class='r'>" + Object.keys(site[k].people).length + "</td><td class='r'>" + App.dec(site[k].days) + "</td><td class='r'>" + App.dec(site[k].hours) + "</td><td class='r'>" + App.num(site[k].amt) + "</td></tr>").join("") + "</tbody></table></div>" : '<p class="empty">이 달에는 기록이 없어요.</p>') +
+        '<h3>사람별 한 해 금액 <select data-year>' + [0, 1, 2, 3].map(i => { const yy = String(+App.today().slice(0, 4) - i); return "<option" + (yy === y ? " selected" : "") + ">" + yy + "</option>"; }).join("") + "</select></h3>" +
+        (yrows.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>이름</th>' + Array.from({ length: 12 }, (_, i) => "<th>" + (i + 1) + "월</th>").join("") + "<th>합계</th></tr></thead><tbody>" + yrows.map(r => "<tr><td>" + esc(r.w.name) + "</td>" + r.a.map(v => "<td class='r'>" + (v ? App.num(v) : "") + "</td>").join("") + "<td class='r'><b>" + App.num(r.t) + "</b></td></tr>").join("") + "</tbody></table></div><p class='muted small'>세금을 떼기 전 기본급이에요. (일급·시급·주급·월급 기준)</p>" : '<p class="empty">이 해에는 기록이 없어요.</p>');
+    }
+    el.onclick = e => { const m = e.target.closest("[data-m]"); if (m) { st.ym = App.addMonths(st.ym, +m.getAttribute("data-m")); draw(); } };
+    el.onchange = e => { if (e.target.matches("[data-year]")) { st.year = e.target.value; draw(); } };
+    draw();
+  }
+
+  App.page({
+    id: "reports", name: "명세서·출력", icon: "🖨️",
+    render(el) {
+      const wrap = f => box => { const d = document.createElement("div"); box.appendChild(d); f(d); };
+      App.tabs(el, "reports", [
+        { id: "ledger", name: "급여대장", render: wrap(ledgerTab) },
+        { id: "slip", name: "급여명세서", render: wrap(slipTab) },
+        { id: "tpl", name: "명세서 양식 고치기", render: wrap(tplTab) },
+        { id: "filing", name: "신고 자료", render: wrap(filingTab) },
+        { id: "sum", name: "집계", render: wrap(sumTab) }
+      ]);
+    }
+  });
+})();
