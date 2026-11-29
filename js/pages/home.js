@@ -5,7 +5,6 @@ App.page({
   render: function (el) {
     var workers = App.store.get("workers", []);
     el.innerHTML =
-      '<div class="card" style="background:#e9f8ee;border-color:#9fd8b0;color:#17663a"><b>✅ 시험 성공!</b> 이 글이 보이면 저절로 바뀌기가 잘 되는 거예요.</div>' +
       '<div class="cards">' +
         '<div class="card stat"><div class="stat-label">등록된 근로자</div><div class="stat-value">' + workers.length + '명</div></div>' +
         '<div class="card stat"><div class="stat-label">이번 달 근무</div><div class="stat-value">0일</div></div>' +
