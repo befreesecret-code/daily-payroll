@@ -17,7 +17,8 @@ App.DB = (function () {
     "<table><tbody>" +
     "<tr><th>회사</th><td>{{회사명}}</td><th>지급일</th><td>{{지급일}}</td></tr>" +
     "<tr><th>이름</th><td>{{이름}}</td><th>생년월일</th><td>{{생년월일}}</td></tr>" +
-    "<tr><th>구분</th><td>{{구분}}</td><th>급여 형태</th><td>{{급여형태}} {{단가}}</td></tr>" +
+    "<tr><th>부서</th><td>{{부서}}</td><th>구분</th><td>{{구분}}</td></tr>" +
+    "<tr><th>급여 형태</th><td colspan=\"3\">{{급여형태}} {{단가}}</td></tr>" +
     "<tr><th>근무일수</th><td>{{근무일수}}</td><th>근무시간</th><td>{{근무시간}}</td></tr>" +
     "</tbody></table>" +
     "<h3>지급 내역</h3><div>{{지급내역표}}</div>" +
@@ -27,6 +28,9 @@ App.DB = (function () {
     "<h3>근무 내역</h3><div>{{근무내역표}}</div>" +
     '<p style="text-align:center">수고하셨습니다.</p>' +
     '<p style="text-align:center"><b>{{회사명}}</b></p>';
+
+  // 0.2.0 의 기본 양식 (부서 칸이 없던 것). 손대지 않았다면 새 기본 양식으로 바꿔 준다
+  const OLD_TEMPLATE = DEFAULT_TEMPLATE.replace('<tr><th>부서</th><td>{{부서}}</td><th>구분</th><td>{{구분}}</td></tr><tr><th>급여 형태</th><td colspan="3">{{급여형태}} {{단가}}</td></tr>', "<tr><th>구분</th><td>{{구분}}</td><th>급여 형태</th><td>{{급여형태}} {{단가}}</td></tr>");
 
   function defaults() {
     return {
@@ -41,6 +45,8 @@ App.DB = (function () {
         defaultPayType: "daily",
         payDay: ""           // 급여 지급일 안내 (예: 매월 10일)
       },
+      // 부서: { id, code(부서코드), name(부서 이름) }
+      depts: [],
       // 근로자 구분
       types: [
         { id: "daily", name: "일용직" },
@@ -50,6 +56,7 @@ App.DB = (function () {
       // 근로자 등록 항목. on=화면에 보임, locked=지울 수 없음(계산에 꼭 필요)
       fields: [
         { id: "name", label: "이름", type: "text", on: true, locked: true, required: true },
+        { id: "dept", label: "부서", type: "dept", on: true },
         { id: "type", label: "구분", type: "wtype", on: true, locked: true },
         { id: "payType", label: "급여 형태", type: "paytype", on: true, locked: true },
         { id: "rate", label: "단가(금액)", type: "money", on: true, locked: true },
@@ -128,6 +135,13 @@ App.DB = (function () {
         Object.keys(d[k]).forEach(k2 => { if (s[k][k2] === undefined) s[k][k2] = d[k][k2]; });
       }
     });
+    // 예전 설정에는 '부서' 항목이 없으니 이름 바로 뒤에 넣는다
+    if (!s.fields.some(f => f.id === "dept")) {
+      const at = s.fields.findIndex(f => f.id === "name");
+      s.fields.splice(at + 1, 0, d.fields.filter(f => f.id === "dept")[0]);
+    }
+    if (!Array.isArray(s.depts)) s.depts = [];
+    if (s.template === OLD_TEMPLATE) s.template = DEFAULT_TEMPLATE;
     // 새로 생긴 기준값은 뒤에 붙인다
     d.consts.forEach(c => { if (!s.consts.some(x => x.key === c.key)) s.consts.push(c); });
     cache.settings = s;
@@ -185,6 +199,31 @@ App.DB = (function () {
   function fieldsOn() { return settings().fields.filter(f => f.on); }
   function constVal(key) { const c = settings().consts.filter(x => x.key === key)[0]; return c ? Number(c.value) || 0 : 0; }
 
+  // ───── 부서 ─────
+  function depts() { return settings().depts; }
+  function dept(id) { return depts().filter(d => d.id === id)[0] || null; }
+  // 화면에 보이는 이름: "D01 영업팀"
+  function deptLabel(id) { const d = dept(id); return d ? (d.code + (d.name ? " " + d.name : "")) : ""; }
+  // 엑셀 등에서 적은 글자로 부서 찾기: 코드, 이름, "코드 이름" 모두 된다
+  function deptFind(text) {
+    const t = String(text === null || text === undefined ? "" : text).trim();
+    if (!t) return null;
+    const n = t.replace(/\s+/g, " ");
+    return depts().filter(d => d.code === n || d.name === n || (d.code + " " + d.name) === n)[0]
+      || depts().filter(d => d.code === n.split(" ")[0])[0] || null;
+  }
+  function addDept(code, name) {
+    const d = { id: App.uid("d"), code: String(code).trim(), name: String(name || "").trim() };
+    depts().push(d); saveSettings();
+    return d;
+  }
+  // 근로자가 이 부서에 속하는지. deptId 가 "" 이면 모두, "-" 이면 부서 없는 사람
+  function inDept(w, deptId) {
+    if (!deptId) return true;
+    if (deptId === "-") return !w.dept || !dept(w.dept);
+    return w.dept === deptId;
+  }
+
   // 근무 장소 목록: 설정에 적은 것 + 기록에 나온 것
   function sites() {
     const seen = {}, out = [];
@@ -215,10 +254,12 @@ App.DB = (function () {
   function addSample() {
     const names = [["김철수", "daily", "daily", 180000], ["이영희", "daily", "daily", 150000], ["박민수", "daily", "hourly", 12000], ["최지우", "free", "daily", 200000]];
     const ym = App.thisMonth();
+    if (!depts().length) { addDept("D01", "현장1팀"); addDept("D02", "현장2팀"); }
+    const sampleDept = i => (depts()[i % 2] || {}).id || "";
     const last = Math.min(App.monthDays(ym), +App.today().slice(8));
     names.forEach((n, i) => {
       if (workerByName(n[0])) return;
-      const w = addWorker({ name: n[0], type: n[1], payType: n[2], rate: n[3], phone: "010-0000-000" + (i + 1) });
+      const w = addWorker({ name: n[0], type: n[1], payType: n[2], rate: n[3], phone: "010-0000-000" + (i + 1), dept: sampleDept(i) });
       for (let d = 1; d <= last; d++) {
         const date = ym + "-" + App.pad2(d);
         const wd = App.dow(date);
@@ -237,6 +278,7 @@ App.DB = (function () {
     records, saveRecords, recordsBetween, addRecord, removeRecords, cleanRecord, isEmptyRecord,
     payrolls, savePayrolls, adjust, saveAdjust,
     typeName, payTypeName, field, fieldsOn, constVal, sites,
+    depts, dept, deptLabel, deptFind, addDept, inDept,
     exportAll, importAll, clearAll, addSample
   };
 })();

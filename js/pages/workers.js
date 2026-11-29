@@ -2,11 +2,49 @@
 (function () {
   const DB = App.DB, esc = App.esc;
 
+  // 부서 만들기 창. 다 만들면 onDone(새 부서)
+  function newDept(onDone, d) {
+    const isNew = !d;
+    const body = '<div class="form">' +
+      '<label class="row"><span>부서코드 <b class="req">*</b></span><input data-c value="' + esc(d ? d.code : "") + '" placeholder="예: D01, 100"></label>' +
+      '<label class="row"><span>부서 이름</span><input data-n value="' + esc(d ? d.name : "") + '" placeholder="예: 영업팀, 1현장팀"></label></div>' +
+      '<p class="muted small">부서코드는 다른 부서와 겹치면 안 돼요. 집계표는 부서코드 순서로 정리돼요.</p>';
+    const m = App.modal({ title: isNew ? "부서 새로 만들기" : "부서 고치기", body, buttons: [{ label: "취소" }, { label: "저장", primary: true, onClick(mm) {
+      const code = mm.body.querySelector("[data-c]").value.trim(), name = mm.body.querySelector("[data-n]").value.trim();
+      if (!code) { App.toast("부서코드를 적어 주세요."); return; }
+      if (DB.depts().some(x => x !== d && x.code === code)) { App.toast("같은 부서코드가 이미 있어요."); return; }
+      let out = d;
+      if (isNew) out = DB.addDept(code, name); else { d.code = code; d.name = name; DB.saveSettings(); }
+      mm.close(); App.toast("부서를 저장했어요."); if (onDone) onDone(out);
+    } }] });
+    m.body.addEventListener("keydown", e => { if (e.key === "Enter") m.el.querySelector(".btn.primary").click(); });
+  }
+  App.newDept = newDept;
+
+  // 부서 고르는 칸의 목록. withNew: 맨 끝에 "새 부서 만들기"
+  function deptOptions(v, withNew, emptyLabel) {
+    return '<option value="">' + (emptyLabel || "(부서 없음)") + "</option>" +
+      DB.depts().map(d => '<option value="' + d.id + '"' + (d.id === v ? " selected" : "") + ">" + esc(DB.deptLabel(d.id)) + "</option>").join("") +
+      (withNew ? '<option value="__new">＋ 새 부서 만들기…</option>' : "");
+  }
+  // 부서 칸에서 "새 부서 만들기"를 골랐을 때
+  function watchNewDept(box) {
+    box.addEventListener("change", e => {
+      const sel = e.target;
+      if (!sel.matches("select") || sel.value !== "__new") return;
+      sel.value = "";
+      newDept(d => {
+        box.querySelectorAll('select[data-deptsel]').forEach(x => { const keep = x === sel ? d.id : x.value; x.innerHTML = deptOptions(keep, true); });
+      });
+    });
+  }
+
   // 항목 하나의 입력 칸
   function fieldInput(f, val) {
     const S = DB.settings(), v = val === undefined || val === null ? "" : val;
     const a = ' data-f="' + f.id + '" ';
     if (f.type === "wtype") return "<select" + a + ">" + S.types.map(t => '<option value="' + t.id + '"' + (t.id === v ? " selected" : "") + ">" + esc(t.name) + "</option>").join("") + "</select>";
+    if (f.type === "dept") return "<select" + a + "data-deptsel>" + deptOptions(v, true) + "</select>";
     if (f.type === "paytype") return "<select" + a + ">" + DB.PAY_TYPES.map(t => '<option value="' + t.id + '"' + (t.id === v ? " selected" : "") + ">" + t.name + "</option>").join("") + "</select>";
     if (f.type === "select") return "<select" + a + ">" + (f.options || []).map(o => "<option" + (o === v ? " selected" : "") + ">" + esc(o) + "</option>").join("") + "</select>";
     if (f.type === "money" || f.type === "number") return "<input" + a + 'inputmode="numeric" class="num" value="' + (v === "" ? "" : (f.type === "money" ? App.num(v) : esc(v))) + '">';
@@ -22,6 +60,7 @@
     const v = w[f.id];
     if (f.type === "wtype") return esc(DB.typeName(v));
     if (f.type === "paytype") return DB.payTypeName(v);
+    if (f.type === "dept") return esc(DB.deptLabel(v));
     if (f.type === "money") return v ? App.won(v) : "";
     if (f.id === "rrn" && v) return esc(String(v).replace(/(\d{6})-?(\d)\d{6}/, "$1-$2******"));
     return esc(v === undefined || v === null ? "" : v);
@@ -70,6 +109,7 @@
         m.close(); App.toast("저장했어요."); if (onDone) onDone();
       }
     });
+    watchNewDept(body);
     const m = App.modal({ title: isNew ? "근로자 등록" : "근로자 고치기", body, buttons });
     body.addEventListener("click", e => { if (e.target.closest("[data-go-fields]")) { App.setTab("settings", "fields"); m.close(); } });
     body.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") m.el.querySelector(".btn.primary").click(); });
@@ -104,6 +144,7 @@
           let v = r[map[i]]; if (v === undefined) v = "";
           if (f.type === "wtype") { const t = S.types.filter(t => t.name === String(v).trim())[0]; if (t) d.type = t.id; }
           else if (f.type === "paytype") { const t = DB.PAY_TYPES.filter(t => t.name === String(v).trim())[0]; if (t) d.payType = t.id; }
+          else if (f.type === "dept") { const t = String(v).trim(); const dp = DB.deptFind(t); if (dp) d.dept = dp.id; else if (t) d._newDept = t; }
           else if (f.type === "money" || f.type === "number") d[f.id] = App.toNum(v) || 0;
           else if (f.type === "date") d[f.id] = App.normDate(v) || "";
           else d[f.id] = String(v).trim();
@@ -114,12 +155,14 @@
       });
       parsed = out;
       const fresh = out.filter(o => !o._dup).length;
-      prev.innerHTML = "<p><b>" + fresh + "명</b>을 새로 등록할 수 있어요." + (out.length - fresh ? " (이미 있는 이름 " + (out.length - fresh) + "명은 건너뛰어요)" : "") + "</p>" +
-        '<div class="table-wrap" style="max-height:200px"><table class="tbl"><thead><tr><th>이름</th><th>구분</th><th>급여 형태</th><th>단가</th><th></th></tr></thead><tbody>' +
-        out.slice(0, 100).map(o => "<tr" + (o._dup ? ' class="dim"' : "") + "><td>" + esc(o.name) + "</td><td>" + esc(DB.typeName(o.type || S.work.defaultType)) + "</td><td>" + DB.payTypeName(o.payType || S.work.defaultPayType) + "</td><td class='r'>" + App.num(o.rate) + "</td><td>" + (o._dup ? "이미 있음" : "") + "</td></tr>").join("") + "</tbody></table></div>";
+      const nd = []; out.forEach(o => { if (!o._dup && o._newDept && nd.indexOf(o._newDept) < 0) nd.push(o._newDept); });
+      prev.innerHTML = "<p><b>" + fresh + "명</b>을 새로 등록할 수 있어요." + (out.length - fresh ? " (이미 있는 이름 " + (out.length - fresh) + "명은 건너뛰어요)" : "") +
+        (nd.length ? "<br>없는 부서 " + nd.length + "개는 그 글자를 부서코드로 해서 새로 만들어요: " + esc(nd.join(", ")) : "") + "</p>" +
+        '<div class="table-wrap" style="max-height:200px"><table class="tbl"><thead><tr><th>이름</th><th>부서</th><th>구분</th><th>급여 형태</th><th>단가</th><th></th></tr></thead><tbody>' +
+        out.slice(0, 100).map(o => "<tr" + (o._dup ? ' class="dim"' : "") + "><td>" + esc(o.name) + "</td><td>" + (o.dept ? esc(DB.deptLabel(o.dept)) : o._newDept ? esc(o._newDept) + ' <span class="tag blue">새 부서</span>' : "") + "</td><td>" + esc(DB.typeName(o.type || S.work.defaultType)) + "</td><td>" + DB.payTypeName(o.payType || S.work.defaultPayType) + "</td><td class='r'>" + App.num(o.rate) + "</td><td>" + (o._dup ? "이미 있음" : "") + "</td></tr>").join("") + "</tbody></table></div>";
     }
     body.querySelector("[data-tpl]").addEventListener("click", () => {
-      App.Xlsx.save("근로자_등록_양식.xlsx", [{ name: "근로자", rows: [fields.map(f => f.label), fields.map(f => f.id === "name" ? "홍길동" : f.type === "wtype" ? "일용직" : f.type === "paytype" ? "일급" : f.type === "money" ? 150000 : f.type === "select" ? (f.options || [""])[0] : "")] }]);
+      App.Xlsx.save("근로자_등록_양식.xlsx", [{ name: "근로자", rows: [fields.map(f => f.label), fields.map(f => f.id === "name" ? "홍길동" : f.type === "dept" ? (DB.depts()[0] ? DB.depts()[0].code : "") : f.type === "wtype" ? "일용직" : f.type === "paytype" ? "일급" : f.type === "money" ? 150000 : f.type === "select" ? (f.options || [""])[0] : "")] }]);
     });
     body.querySelector("input[type=file]").addEventListener("change", e => {
       const file = e.target.files[0]; if (!file) return;
@@ -131,25 +174,29 @@
         label: "등록하기", primary: true, onClick(m) {
           const list = (parsed || []).filter(o => !o._dup);
           if (!list.length) { App.toast("등록할 사람이 없어요."); return; }
-          list.forEach(o => { delete o._dup; DB.addWorker(o); });
+          list.forEach(o => {
+            if (o._newDept) { const dp = DB.deptFind(o._newDept) || DB.addDept(o._newDept, ""); o.dept = dp.id; }
+            delete o._dup; delete o._newDept; DB.addWorker(o);
+          });
           m.close(); App.toast(list.length + "명을 등록했어요."); if (onDone) onDone();
         }
       }]
     });
   }
 
-  App.Workers = { edit, fieldInput, showField };
+  App.Workers = { edit, fieldInput, showField, deptOptions, newDept };
 
   App.page({
     id: "workers", name: "근로자 관리", icon: "👷",
     render(el) {
       const S = DB.settings();
-      let q = "", showAll = false;
+      let q = "", showAll = false, dq = "";
       el.innerHTML =
         '<div class="card">' +
           "<h2>빠른 등록</h2>" +
           '<div class="quick-add">' +
             '<input data-q-name placeholder="이름">' +
+            (DB.field("dept") && DB.field("dept").on ? '<select data-q-dept data-deptsel>' + deptOptions("", true, "부서 (없음)") + "</select>" : "") +
             '<select data-q-pay>' + DB.PAY_TYPES.map(t => '<option value="' + t.id + '"' + (t.id === S.work.defaultPayType ? " selected" : "") + ">" + t.name + "</option>").join("") + "</select>" +
             '<input data-q-rate class="num" inputmode="numeric" placeholder="금액 (예: 150000)">' +
             '<button class="btn primary" data-q-add>등록</button>' +
@@ -158,7 +205,8 @@
         "</div>" +
         '<div class="card">' +
           '<div class="toolbar">' +
-            '<input data-search placeholder="🔍 이름 찾기" style="max-width:200px">' +
+            '<input data-search placeholder="🔍 이름·부서 찾기" style="max-width:200px">' +
+            '<select data-dq>' + deptOptions(dq, false, "모든 부서") + '<option value="-">부서 없는 사람</option></select>' +
             '<label class="check"><input type="checkbox" data-all> 그만둔 사람도 보기</label>' +
             '<span class="grow"></span>' +
             '<button class="btn" data-new>자세히 등록</button>' +
@@ -173,18 +221,22 @@
         const fields = DB.fieldsOn();
         const ym = App.thisMonth(), cnt = {};
         DB.recordsBetween(ym + "-01", ym + "-31").forEach(r => { (cnt[r.wid] || (cnt[r.wid] = {}))[r.date] = 1; });
-        const list = DB.workers().filter(w => (showAll || w.active !== false) && (!q || w.name.indexOf(q) >= 0));
+        const sel = el.querySelector("[data-dq]");
+        if (sel) { const keep = dq; sel.innerHTML = deptOptions(keep, false, "모든 부서") + '<option value="-"' + (keep === "-" ? " selected" : "") + ">부서 없는 사람</option>"; }
+        const match = w => !q || w.name.indexOf(q) >= 0 || DB.deptLabel(w.dept).indexOf(q) >= 0;
+        const list = DB.workers().filter(w => (showAll || w.active !== false) && match(w) && DB.inDept(w, dq));
         if (!DB.workers().length) { listEl.innerHTML = '<p class="empty">아직 등록된 근로자가 없어요. 위에서 이름과 금액을 적어 보세요.</p>'; return; }
         listEl.innerHTML = '<div class="table-wrap"><table class="tbl hover"><thead><tr>' + fields.map(f => "<th>" + esc(f.label) + "</th>").join("") + "<th>이번 달 근무</th></tr></thead><tbody>" +
           list.map(w => '<tr data-id="' + w.id + '"' + (w.active === false ? ' class="dim"' : "") + ">" + fields.map(f => "<td" + (f.type === "money" ? ' class="r"' : "") + ">" + showField(f, w) + "</td>").join("") + "<td>" + (cnt[w.id] ? Object.keys(cnt[w.id]).length + "일" : "-") + "</td></tr>").join("") +
-          "</tbody></table></div><p class='muted small'>모두 " + list.length + "명. 줄을 누르면 고칠 수 있어요.</p>";
+          "</tbody></table></div><p class='muted small'>모두 " + list.length + "명. 줄을 누르면 고칠 수 있어요." + (DB.depts().length ? " 부서별 인원과 금액은 '명세서·출력 → 집계'에서 볼 수 있어요." : "") + "</p>";
       }
       function quickAdd() {
         const n = el.querySelector("[data-q-name]"), r = el.querySelector("[data-q-rate]");
         const name = n.value.trim();
         if (!name) { App.toast("이름을 적어 주세요."); n.focus(); return; }
         if (DB.workerByName(name)) { App.toast("같은 이름이 이미 있어요. 구분되게 적어 주세요. (예: " + name + "2)"); return; }
-        DB.addWorker({ name, payType: el.querySelector("[data-q-pay]").value, rate: App.toNum(r.value) || 0 });
+        const qd = el.querySelector("[data-q-dept]");
+        DB.addWorker({ name, payType: el.querySelector("[data-q-pay]").value, rate: App.toNum(r.value) || 0, dept: qd ? qd.value : "" });
         n.value = ""; r.value = ""; n.focus(); draw(); App.toast(name + " 님을 등록했어요.");
       }
       el.addEventListener("click", e => {
@@ -195,7 +247,7 @@
         else if (t.closest("[data-fields]")) { App.setTab("settings", "fields"); location.hash = "#settings"; }
         else if (t.closest("[data-export]")) {
           const fields = DB.fieldsOn();
-          App.Xlsx.save("근로자_목록.xlsx", [{ name: "근로자", rows: [fields.map(f => f.label)].concat(DB.workers().map(w => fields.map(f => f.type === "money" || f.type === "number" ? Number(w[f.id]) || 0 : f.type === "wtype" ? DB.typeName(w.type) : f.type === "paytype" ? DB.payTypeName(w.payType) : (w[f.id] || "")))) }]);
+          App.Xlsx.save("근로자_목록.xlsx", [{ name: "근로자", rows: [fields.map(f => f.label)].concat(DB.workers().map(w => fields.map(f => f.type === "money" || f.type === "number" ? Number(w[f.id]) || 0 : f.type === "wtype" ? DB.typeName(w.type) : f.type === "paytype" ? DB.payTypeName(w.payType) : f.type === "dept" ? DB.deptLabel(w.dept) : (w[f.id] || "")))) }]);
         } else {
           const tr = t.closest("tr[data-id]");
           if (tr) edit(DB.worker(tr.getAttribute("data-id")), draw);
@@ -204,6 +256,8 @@
       el.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.closest(".quick-add")) quickAdd(); });
       el.querySelector("[data-search]").addEventListener("input", e => { q = e.target.value.trim(); draw(); });
       el.querySelector("[data-all]").addEventListener("change", e => { showAll = e.target.checked; draw(); });
+      el.querySelector("[data-dq]").addEventListener("change", e => { dq = e.target.value; draw(); });
+      watchNewDept(el.querySelector(".quick-add"));
       draw();
     }
   });

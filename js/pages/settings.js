@@ -4,6 +4,7 @@
   const saved = () => { DB.saveSettings(); App.toast("저장했어요.", 1200); };
   const move = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; const t = arr[i]; arr[i] = arr[j]; arr[j] = t; };
   const TYPES = { text: "글자", number: "숫자", money: "금액", date: "날짜", select: "고르기" };
+  const FIXED = { dept: "부서 고르기 (설정 → 부서)" };
 
   // ───── 회사 정보 ─────
   function companyTab(el) {
@@ -42,7 +43,7 @@
     function draw() {
       el.innerHTML = '<div class="card"><h2>근로자 항목</h2><p class="muted small">근로자를 등록할 때 적는 칸을 정해요. 필요한 것만 켜 두면 등록이 간단해져요. 회사에 맞게 새 항목을 만들 수도 있어요.</p>' +
         '<div class="table-wrap"><table class="tbl"><thead><tr><th>보이기</th><th>항목 이름</th><th>종류</th><th>순서</th><th></th></tr></thead><tbody>' +
-        S.fields.map((f, i) => '<tr data-i="' + i + '"><td><input type="checkbox" data-on ' + (f.on ? "checked" : "") + (f.locked ? " disabled" : "") + "></td><td>" + esc(f.label) + (f.locked ? ' <span class="tag">꼭 필요</span>' : f.custom ? ' <span class="tag blue">내가 만든 항목</span>' : "") + (f.hint ? '<br><small class="muted">' + esc(f.hint) + "</small>" : "") + "</td><td>" + (TYPES[f.type] || "정해진 값") + '</td><td><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button></td><td><button class="btn small" data-edit>고치기</button>' + (f.custom ? ' <button class="btn small danger" data-del>지우기</button>' : "") + "</td></tr>").join("") +
+        S.fields.map((f, i) => '<tr data-i="' + i + '"><td><input type="checkbox" data-on ' + (f.on ? "checked" : "") + (f.locked ? " disabled" : "") + "></td><td>" + esc(f.label) + (f.locked ? ' <span class="tag">꼭 필요</span>' : f.custom ? ' <span class="tag blue">내가 만든 항목</span>' : "") + (f.hint ? '<br><small class="muted">' + esc(f.hint) + "</small>" : "") + "</td><td>" + (TYPES[f.type] || FIXED[f.type] || "정해진 값") + '</td><td><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button></td><td><button class="btn small" data-edit>고치기</button>' + (f.custom ? ' <button class="btn small danger" data-del>지우기</button>' : "") + "</td></tr>").join("") +
         '</tbody></table></div><div class="toolbar"><button class="btn primary" data-add>+ 항목 새로 만들기</button></div></div>';
     }
     el.onclick = e => {
@@ -54,6 +55,88 @@
       else if (e.target.closest("[data-del]")) App.ask("'" + S.fields[i].label + "' 항목을 지울까요?\n근로자에게 적어 둔 이 항목의 내용도 보이지 않게 돼요.", "지우기", true).then(ok => { if (ok) { S.fields.splice(i, 1); saved(); draw(); } });
     };
     el.onchange = e => { if (e.target.matches("[data-on]")) { S.fields[+e.target.closest("tr").getAttribute("data-i")].on = e.target.checked; saved(); } };
+    draw();
+  }
+
+  // ───── 부서 ─────
+  function deptsTab(el) {
+    const S = DB.settings();
+    function draw() {
+      const cnt = {}; DB.workers().forEach(w => { if (w.dept) cnt[w.dept] = (cnt[w.dept] || 0) + 1; });
+      const none = DB.workers().filter(w => !w.dept || !DB.dept(w.dept)).length;
+      el.innerHTML = '<div class="card"><h2>부서</h2><p class="muted small">부서코드와 부서 이름을 등록해요. 근로자를 등록할 때 부서를 고르면, 근무 기록·급여 계산·집계에서 부서별로 찾아보고 합계를 낼 수 있어요.</p>' +
+        '<div class="quick-add"><input data-c placeholder="부서코드 (예: D01)" style="max-width:180px"><input data-n placeholder="부서 이름 (예: 영업팀)"><button class="btn primary" data-add>추가</button></div>' +
+        (S.depts.length ?
+          '<div class="table-wrap" style="margin-top:12px"><table class="tbl form-tbl"><thead><tr><th>부서코드</th><th>부서 이름</th><th>사람 수</th><th>순서</th><th></th></tr></thead><tbody>' +
+          S.depts.map((d, i) => '<tr data-i="' + i + '"><td><input data-dc value="' + esc(d.code) + '" style="max-width:140px"></td><td><input data-dn value="' + esc(d.name) + '"></td><td class="r">' + (cnt[d.id] || 0) + '명</td><td class="nowrap"><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button></td><td><button class="btn small" data-people>사람 보기</button> <button class="btn small danger" data-del>지우기</button></td></tr>').join("") +
+          '</tbody></table></div><p class="muted small">부서 없는 사람: ' + none + '명. 칸을 고치면 바로 저장돼요.</p>'
+          : '<p class="empty">아직 등록된 부서가 없어요. 위에 부서코드와 이름을 적고 추가를 눌러 주세요.</p>') +
+        '<div class="toolbar"><button class="btn" data-sort>부서코드 순서로 정렬</button><button class="btn" data-xlsx>엑셀로 내려받기</button><button class="btn" data-paste>엑셀로 한꺼번에 등록</button></div></div>';
+    }
+    function add() {
+      const c = el.querySelector("[data-c]"), n = el.querySelector("[data-n]");
+      const code = c.value.trim();
+      if (!code) { App.toast("부서코드를 적어 주세요."); c.focus(); return; }
+      if (S.depts.some(d => d.code === code)) { App.toast("같은 부서코드가 이미 있어요."); return; }
+      DB.addDept(code, n.value); App.toast("부서를 추가했어요."); draw(); el.querySelector("[data-c]").focus();
+    }
+    el.onclick = e => {
+      const tr = e.target.closest("tr[data-i]"), i = tr ? +tr.getAttribute("data-i") : -1;
+      if (e.target.closest("[data-add]")) add();
+      else if (e.target.closest("[data-up]")) { move(S.depts, i, -1); DB.saveSettings(); draw(); }
+      else if (e.target.closest("[data-down]")) { move(S.depts, i, 1); DB.saveSettings(); draw(); }
+      else if (e.target.closest("[data-sort]")) { S.depts.sort((a, b) => a.code.localeCompare(b.code, "ko", { numeric: true })); saved(); draw(); }
+      else if (e.target.closest("[data-people]")) {
+        const d = S.depts[i], list = DB.workers().filter(w => w.dept === d.id);
+        App.modal({ title: DB.deptLabel(d.id) + " 사람들", body: list.length ? '<table class="tbl"><tbody>' + list.map(w => "<tr><td>" + esc(w.name) + "</td><td>" + esc(DB.typeName(w.type)) + "</td><td>" + DB.payTypeName(w.payType) + " " + App.won(w.rate) + "</td><td>" + (w.active === false ? "그만둠" : "") + "</td></tr>").join("") + "</tbody></table>" : '<p class="empty">이 부서에 속한 사람이 없어요.</p>' });
+      }
+      else if (e.target.closest("[data-del]")) {
+        const d = S.depts[i], n = DB.workers().filter(w => w.dept === d.id).length;
+        App.ask("'" + DB.deptLabel(d.id) + "' 부서를 지울까요?" + (n ? "\n이 부서의 근로자 " + n + "명은 '부서 없음'이 돼요." : ""), "지우기", true).then(ok => {
+          if (!ok) return;
+          DB.workers().forEach(w => { if (w.dept === d.id) w.dept = ""; }); DB.saveWorkers();
+          S.depts.splice(S.depts.indexOf(d), 1); saved(); draw();
+        });
+      }
+      else if (e.target.closest("[data-xlsx]")) {
+        const cnt = {}; DB.workers().forEach(w => { if (w.dept) cnt[w.dept] = (cnt[w.dept] || 0) + 1; });
+        App.Xlsx.save("부서목록.xlsx", [{ name: "부서", rows: [["부서코드", "부서 이름", "사람 수"]].concat(S.depts.map(d => [d.code, d.name, cnt[d.id] || 0])) }]);
+      }
+      else if (e.target.closest("[data-paste]")) {
+        const body = document.createElement("div");
+        body.innerHTML = '<p>엑셀에서 <b>부서코드, 부서 이름</b> 두 칸을 복사해서 붙여넣거나 파일을 골라 주세요. 첫 줄이 제목이어도 괜찮아요.</p><p><input type="file" accept=".xlsx,.csv,.txt"></p><textarea rows="6" placeholder="D01	영업팀&#10;D02	관리팀"></textarea><div data-pv></div>';
+        let rows = [];
+        const pv = body.querySelector("[data-pv]");
+        const show = r => {
+          rows = r.filter(x => String(x[0] || "").trim() && !/부서\s*코드|^코드$/.test(String(x[0])));
+          const fresh = rows.filter(x => !S.depts.some(d => d.code === String(x[0]).trim()));
+          pv.innerHTML = rows.length ? '<p class="sum-line">새로 등록 <b>' + fresh.length + "개</b>" + (rows.length - fresh.length ? " · 이미 있는 코드 " + (rows.length - fresh.length) + "개는 이름만 바꿔요" : "") + "</p>" : "";
+        };
+        body.querySelector("textarea").addEventListener("input", e => show(App.Xlsx.parseText(e.target.value)));
+        body.querySelector("input[type=file]").addEventListener("change", e => { const f = e.target.files[0]; if (f) App.Xlsx.read(f).then(show).catch(err => App.toast(err.message)); });
+        App.modal({ title: "부서 한꺼번에 등록", body, buttons: [{ label: "취소" }, { label: "등록하기", primary: true, onClick(m) {
+          if (!rows.length) { App.toast("등록할 부서가 없어요."); return; }
+          rows.forEach(x => {
+            const code = String(x[0]).trim(), name = String(x[1] === undefined ? "" : x[1]).trim();
+            const old = S.depts.filter(d => d.code === code)[0];
+            if (old) { if (name) old.name = name; } else S.depts.push({ id: App.uid("d"), code, name });
+          });
+          m.close(); saved(); draw();
+        } }] });
+      }
+    };
+    el.onkeydown = e => { if (e.key === "Enter" && e.target.closest(".quick-add")) add(); };
+    el.onchange = e => {
+      const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+      const d = S.depts[+tr.getAttribute("data-i")], v = e.target.value.trim();
+      if (e.target.matches("[data-dc]")) {
+        if (!v) { App.toast("부서코드는 비워 둘 수 없어요."); draw(); return; }
+        if (S.depts.some(x => x !== d && x.code === v)) { App.toast("같은 부서코드가 이미 있어요."); draw(); return; }
+        d.code = v;
+      } else if (e.target.matches("[data-dn]")) d.name = v;
+      else return;
+      saved();
+    };
     draw();
   }
 
@@ -275,6 +358,7 @@
       App.tabs(el, "settings", [
         { id: "company", name: "회사 정보", render: wrap(companyTab) },
         { id: "fields", name: "근로자 항목", render: wrap(fieldsTab) },
+        { id: "depts", name: "부서", render: wrap(deptsTab) },
         { id: "work", name: "근무 기록", render: wrap(workTab) },
         { id: "consts", name: "세율·기준값", render: wrap(constsTab) },
         { id: "items", name: "계산 방법", render: wrap(itemsTab) },

@@ -1,7 +1,7 @@
 // 급여 계산: 기간을 고르면 근무 기록으로 급여를 계산한다. 사람마다 금액을 고치거나 수당·공제를 더할 수 있다.
 (function () {
   const DB = App.DB, Calc = App.Calc, esc = App.esc;
-  const st = { kind: "month", ym: App.thisMonth(), day: App.today(), from: App.today().slice(0, 8) + "01", to: App.today() };
+  const st = { dept: "", kind: "month", ym: App.thisMonth(), day: App.today(), from: App.today().slice(0, 8) + "01", to: App.today() };
 
   function period() {
     const S = DB.settings();
@@ -12,25 +12,55 @@
     return { from: a, to: b, label: a + " ~ " + b };
   }
 
+  const B = 8; // 급여대장 앞쪽 고정 칸 수 (이름 ~ 시간)
+  const NO_DEPT = "(부서 없음)";
+  function deptOf(w) { return DB.deptLabel(w.dept) || NO_DEPT; }
+
+  // 부서별 합계. rows: 급여 계산 결과 또는 급여대장 줄
+  function deptSummary(rows) {
+    const g = {};
+    rows.forEach(r => {
+      const d = DB.dept(r.worker.dept), k = d ? d.id : "-";
+      const x = g[k] || (g[k] = { code: d ? d.code : "", name: d ? d.name : NO_DEPT, people: 0, days: 0, sumDays: 0, sumHours: 0, pay: 0, ded: 0, net: 0 });
+      x.people++; x.days += r.basic.workDays; x.sumDays += r.basic.sumDays; x.sumHours += r.basic.sumHours;
+      x.pay += r.payTotal; x.ded += r.dedTotal; x.net += r.net;
+    });
+    const order = DB.depts().map(d => d.id).concat(["-"]);
+    return order.filter(k => g[k]).map(k => g[k]);
+  }
+  const DS_HEAD = ["부서코드", "부서 이름", "사람 수", "일한 날", "일수", "시간", "지급 합계", "공제 합계", "실지급액"];
+  function deptRows(list) {
+    const rows = list.map(x => [x.code, x.name, x.people, x.days, x.sumDays, x.sumHours, x.pay, x.ded, x.net]);
+    const t = ["합계", ""]; for (let i = 2; i < DS_HEAD.length; i++) t.push(rows.reduce((s, r) => s + r[i], 0));
+    return { rows, total: t };
+  }
+  function deptSummaryHtml(rows) {
+    const D = deptRows(deptSummary(rows));
+    const cell = (v, i) => "<td" + (i >= 2 ? ' class="r"' : "") + ">" + (typeof v === "number" ? (i === 4 || i === 5 ? (v ? App.dec(v) : "") : App.num(v)) + (i === 2 ? "명" : "") : esc(v)) + "</td>";
+    return '<div class="table-wrap"><table class="tbl"><thead><tr>' + DS_HEAD.map((h, i) => '<th class="' + (i >= 6 ? "sum" : "") + '">' + h + "</th>").join("") + "</tr></thead><tbody>" +
+      D.rows.map(r => "<tr>" + r.map(cell).join("") + "</tr>").join("") + "</tbody><tfoot><tr>" + D.total.map(cell).join("") + "</tr></tfoot></table></div>";
+  }
+  function deptSheet(rows) { const D = deptRows(deptSummary(rows)); return { name: "부서별", rows: [DS_HEAD].concat(D.rows, [D.total]) }; }
+
   // 급여대장 표 만들기 (화면·엑셀·인쇄 공용). rows: [{worker, basic, lines, payTotal, dedTotal, net}]
   function ledger(rows) {
     const pay = [], ded = [];
     rows.forEach(r => r.lines.forEach(l => { const a = l.kind === "pay" ? pay : ded; if (a.indexOf(l.name) < 0 && (l.amount || !l.extra)) a.push(l.name); }));
     const used = name => rows.some(r => r.lines.some(l => l.name === name && l.amount));
     const payC = pay.filter(n => n === "기본급" || used(n)), dedC = ded.filter(used);
-    const head = ["이름", "구분", "급여 형태", "단가", "일한 날", "일수", "시간"].concat(payC, ["지급 합계"], dedC, ["공제 합계", "실지급액"]);
+    const head = ["이름", "부서", "구분", "급여 형태", "단가", "일한 날", "일수", "시간"].concat(payC, ["지급 합계"], dedC, ["공제 합계", "실지급액"]);
     const amt = (r, name, kind) => r.lines.filter(l => l.name === name && l.kind === kind).reduce((s, l) => s + l.amount, 0);
-    const body = rows.map(r => [r.worker.name, DB.typeName(r.worker.type), DB.payTypeName(r.worker.payType), Number(r.worker.rate) || 0, r.basic.workDays, r.basic.sumDays, r.basic.sumHours]
+    const body = rows.map(r => [r.worker.name, deptOf(r.worker), DB.typeName(r.worker.type), DB.payTypeName(r.worker.payType), Number(r.worker.rate) || 0, r.basic.workDays, r.basic.sumDays, r.basic.sumHours]
       .concat(payC.map(n => amt(r, n, "pay")), [r.payTotal], dedC.map(n => amt(r, n, "ded")), [r.dedTotal, r.net]));
-    const total = ["합계", "", "", "", "", "", ""];
-    for (let i = 7; i < head.length; i++) total.push(body.reduce((s, b) => s + (Number(b[i]) || 0), 0));
-    total[4] = ""; total[5] = body.reduce((s, b) => s + b[5], 0); total[6] = body.reduce((s, b) => s + b[6], 0);
+    const total = ["합계", "", "", "", "", "", "", ""];
+    for (let i = B; i < head.length; i++) total.push(body.reduce((s, b) => s + (Number(b[i]) || 0), 0));
+    total[6] = body.reduce((s, b) => s + b[6], 0); total[7] = body.reduce((s, b) => s + b[7], 0);
     return { head, body, total, payCount: payC.length, dedCount: dedC.length };
   }
   function ledgerHtml(L, opt) {
     opt = opt || {};
-    const cell = (v, i) => "<td" + (i >= 3 ? ' class="r"' : "") + ">" + (typeof v === "number" ? (i === 5 || i === 6 ? (v ? App.dec(v) : "") : App.num(v)) : esc(v)) + "</td>";
-    return '<table class="tbl ' + (opt.cls || "") + '"><thead><tr>' + (opt.pre ? "<th>" + opt.pre.head + "</th>" : "") + L.head.map((h, i) => '<th class="' + (i === 7 + L.payCount ? "sum" : i >= L.head.length - 2 ? "sum" : "") + '">' + esc(h) + "</th>").join("") + "</tr></thead><tbody>" +
+    const cell = (v, i) => "<td" + (i >= 4 ? ' class="r"' : "") + ">" + (typeof v === "number" ? (i === 6 || i === 7 ? (v ? App.dec(v) : "") : App.num(v)) : esc(v)) + "</td>";
+    return '<table class="tbl ' + (opt.cls || "") + '"><thead><tr>' + (opt.pre ? "<th>" + opt.pre.head + "</th>" : "") + L.head.map((h, i) => '<th class="' + (i === B + L.payCount ? "sum" : i >= L.head.length - 2 ? "sum" : "") + '">' + esc(h) + "</th>").join("") + "</tr></thead><tbody>" +
       L.body.map((b, ri) => "<tr" + (opt.rowAttr ? " " + opt.rowAttr(ri) : "") + ">" + (opt.pre ? "<td>" + opt.pre.cell(ri) + "</td>" : "") + b.map(cell).join("") + "</tr>").join("") +
       "</tbody><tfoot><tr>" + (opt.pre ? "<td></td>" : "") + L.total.map(cell).join("") + "</tr></tfoot></table>";
   }
@@ -114,7 +144,7 @@
     });
   }
 
-  App.Payroll = { ledger, ledgerHtml, period };
+  App.Payroll = { ledger, ledgerHtml, period, deptSummary, deptSummaryHtml, deptSheet, deptOf };
 
   App.page({
     id: "payroll", name: "급여 계산", icon: "🧮",
@@ -122,7 +152,9 @@
       let results = [], off = {};
       function draw() {
         const p = period();
-        results = Calc.run(p);
+        const hasDept = DB.depts().length > 0;
+        if (!hasDept || (st.dept && st.dept !== "-" && !DB.dept(st.dept))) st.dept = "";
+        results = Calc.run(p).filter(r => DB.inDept(r.worker, st.dept));
         const shown = results.filter(r => !off[r.worker.id]);
         const L = ledger(results);
         const warn = [];
@@ -134,7 +166,8 @@
             (st.kind === "month" ? '<div class="month-nav"><button class="btn icon" data-m="-1">◀</button><b>' + App.monthLabel(st.ym) + '</b><button class="btn icon" data-m="1">▶</button></div>'
               : st.kind === "custom" ? '<input type="date" data-d="from" value="' + st.from + '"> ~ <input type="date" data-d="to" value="' + st.to + '">'
               : '<button class="btn icon" data-step="-1">◀</button><input type="date" data-d="day" value="' + st.day + '"><button class="btn icon" data-step="1">▶</button>') +
-            (st.kind === "month" ? "" : '<span class="muted">' + esc(p.label) + "</span>") + "</div>" +
+            (st.kind === "month" ? "" : '<span class="muted">' + esc(p.label) + "</span>") +
+            (hasDept ? '<span class="grow"></span><select data-dept>' + App.Workers.deptOptions(st.dept, false, "모든 부서") + '<option value="-"' + (st.dept === "-" ? " selected" : "") + ">부서 없는 사람</option></select>" : "") + "</div>" +
             (st.kind !== "month" ? '<p class="info-box">국민연금·건강보험은 한 달 기준으로 정해져요. 한 달보다 짧게 계산하면 그 기간에 일한 날 수만 보고 판단하니, 필요하면 사람을 눌러 금액을 고쳐 주세요.</p>' : "") +
           "</div>" +
           (results.length ?
@@ -147,8 +180,9 @@
             (warn.length ? '<div class="warn-box"><b>확인해 주세요</b><ul>' + warn.map(x => "<li>" + x + "</li>").join("") + "</ul></div>" : "") +
             '<div class="card"><div class="toolbar"><b>급여 계산 결과</b><span class="grow"></span><button class="btn" data-xlsx>엑셀로 내려받기</button><button class="btn primary" data-confirm>급여 확정 저장</button></div>' +
             '<div class="table-wrap">' + ledgerHtml(L, { cls: "hover", pre: { head: "넣기", cell: i => '<input type="checkbox" data-inc="' + results[i].worker.id + '" ' + (off[results[i].worker.id] ? "" : "checked") + ">" }, rowAttr: i => 'data-w="' + results[i].worker.id + '"' }) + "</div>" +
-            '<p class="muted small">사람을 누르면 계산 과정을 보고, 금액을 고치거나 식대·가불금 같은 것을 더할 수 있어요. 금액이 맞으면 <b>급여 확정 저장</b>을 눌러 급여대장으로 남겨요.</p></div>'
-            : '<p class="empty">' + esc(p.label) + '에는 근무 기록이 없어요. <a href="#attendance">근무 기록</a>을 먼저 적어 주세요.</p>');
+            '<p class="muted small">사람을 누르면 계산 과정을 보고, 금액을 고치거나 식대·가불금 같은 것을 더할 수 있어요. 금액이 맞으면 <b>급여 확정 저장</b>을 눌러 급여대장으로 남겨요.</p></div>' +
+            (hasDept ? '<div class="card"><h2>부서별 합계</h2>' + deptSummaryHtml(shown) + "</div>" : "")
+            : '<p class="empty">' + esc(p.label) + (st.dept ? " · 고른 부서" : "") + '에는 근무 기록이 없어요. <a href="#attendance">근무 기록</a>을 먼저 적어 주세요.</p>');
       }
       el.onclick = e => {
         const t = e.target;
@@ -156,11 +190,18 @@
         const m = t.closest("[data-m]"); if (m) { st.ym = App.addMonths(st.ym, +m.getAttribute("data-m")); off = {}; draw(); return; }
         const s = t.closest("[data-step]"); if (s) { st.day = App.addDays(st.day, +s.getAttribute("data-step") * (st.kind === "week" ? 7 : 1)); off = {}; draw(); return; }
         if (t.matches("[data-inc]")) return;
-        if (t.closest("[data-xlsx]")) { const p = period(), L = ledger(results.filter(r => !off[r.worker.id])); App.Xlsx.save("급여계산_" + p.from + "_" + p.to + ".xlsx", [{ name: "급여", rows: [L.head].concat(L.body, [L.total]) }]); return; }
+        if (t.closest("[data-xlsx]")) {
+          const p = period(), list = results.filter(r => !off[r.worker.id]), L = ledger(list);
+          const sheets = [{ name: "급여", rows: [L.head].concat(L.body, [L.total]) }];
+          if (DB.depts().length) sheets.push(deptSheet(list));
+          App.Xlsx.save("급여계산_" + p.from + "_" + p.to + ".xlsx", sheets); return;
+        }
         if (t.closest("[data-confirm]")) {
           const list = results.filter(r => !off[r.worker.id]);
           if (!list.length) { App.toast("저장할 사람이 없어요."); return; }
-          confirmSave(list, period(), () => { App.setTab("reports", "ledger"); location.hash = "#reports"; }); return;
+          const pp = period();
+          if (st.dept) pp.label += " " + (st.dept === "-" ? NO_DEPT : DB.deptLabel(st.dept));
+          confirmSave(list, pp, pr => { App.Reports.show(pr.id); App.setTab("reports", "ledger"); location.hash = "#reports"; }); return;
         }
         const tr = t.closest("tr[data-w]");
         if (tr) { const r = results.filter(x => x.worker.id === tr.getAttribute("data-w"))[0]; if (r) detail(r, period(), draw); }
@@ -168,6 +209,7 @@
       el.onchange = e => {
         const d = e.target.getAttribute("data-d");
         if (d) { st[d] = e.target.value || App.today(); off = {}; draw(); return; }
+        if (e.target.matches("[data-dept]")) { st.dept = e.target.value; off = {}; draw(); return; }
         if (e.target.matches("[data-inc]")) { off[e.target.getAttribute("data-inc")] = !e.target.checked; draw(); }
       };
       draw();

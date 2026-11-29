@@ -1,7 +1,7 @@
 // 근무 기록: 출역표(엑셀 같은 월 표), 달력, 전표 입력, 엑셀 올리기, 기록 목록
 (function () {
   const DB = App.DB, Calc = App.Calc, esc = App.esc;
-  const st = { ym: App.thisMonth(), mode: null, quick: "", calWorker: "", onlyWorked: false, slip: null };
+  const st = { ym: App.thisMonth(), mode: null, quick: "", calWorker: "", onlyWorked: false, slip: null, dept: "" };
 
   const feat = () => DB.settings().features;
   const recsOf = (wid, date) => DB.records().filter(r => r.wid === wid && r.date === date);
@@ -12,8 +12,19 @@
   }
   function monthWorkers(ym, idx) {
     const has = {}; Object.keys(idx).forEach(k => has[k.split("|")[0]] = 1);
-    return DB.workers().filter(w => has[w.id] || (w.active !== false && !st.onlyWorked));
+    return DB.workers().filter(w => (has[w.id] || (w.active !== false && !st.onlyWorked)) && DB.inDept(w, st.dept));
   }
+  // 부서 고르기 칸 (부서가 하나도 없으면 안 보인다). 모든 탭이 같은 값을 쓴다
+  function deptSelect() {
+    if (!DB.depts().length) { st.dept = ""; return ""; }
+    if (st.dept && st.dept !== "-" && !DB.dept(st.dept)) st.dept = "";
+    return '<select data-dept title="부서로 걸러 보기">' + App.Workers.deptOptions(st.dept, false, "모든 부서") + '<option value="-"' + (st.dept === "-" ? " selected" : "") + ">부서 없는 사람</option></select>";
+  }
+  function deptChanged(e, redraw) {
+    if (!e.target.matches("[data-dept]")) return false;
+    st.dept = e.target.value; redraw(); return true;
+  }
+  const inDeptId = wid => { const w = DB.worker(wid); return !!w && DB.inDept(w, st.dept); };
   // 칸 하나 값 넣기. v 가 null/0 이면 지운다. 같은 날 기록이 여러 개면 false
   function setCell(wid, date, field, v) {
     const list = recsOf(wid, date);
@@ -89,10 +100,10 @@
   }
 
   // ───── 하루 치를 여러 사람 한꺼번에 ─────
-  function dayEntry(date, onDone) {
+  function dayEntry(date, onDone, deptId) {
     const F = feat(), S = DB.settings();
-    const ws = DB.workers().filter(w => w.active !== false || recsOf(w.id, date).length);
-    if (!ws.length) { App.toast("먼저 근로자를 등록해 주세요."); return; }
+    const ws = DB.workers().filter(w => (w.active !== false || recsOf(w.id, date).length) && DB.inDept(w, deptId || ""));
+    if (!ws.length) { App.toast(deptId ? "이 부서에는 근로자가 없어요." : "먼저 근로자를 등록해 주세요."); return; }
     const body = document.createElement("div");
     body.innerHTML =
       '<div class="toolbar"><button class="btn small" data-all="1">모두 1일</button><button class="btn small" data-all="0">모두 비우기</button>' +
@@ -121,7 +132,7 @@
       }
     });
     App.modal({
-      title: App.dateLabel(date) + " 근무 입력", body, wide: true, buttons: [{ label: "취소" }, {
+      title: App.dateLabel(date) + " 근무 입력" + (deptId && deptId !== "-" ? " · " + DB.deptLabel(deptId) : deptId === "-" ? " · 부서 없는 사람" : ""), body, wide: true, buttons: [{ label: "취소" }, {
         label: "저장", primary: true, onClick(m) {
           body.querySelectorAll("tr[data-w]").forEach(tr => {
             const wid = tr.getAttribute("data-w"), get = k => { const i = tr.querySelector('[data-k="' + k + '"]'); return i ? i.value : undefined; };
@@ -152,7 +163,8 @@
       }
       head += "<th>일한 날</th><th>일수 합</th><th>시간 합</th><th>금액</th></tr>";
       const body = ws.map(w => {
-        let tr = '<tr data-w="' + w.id + '"><td class="sticky-col name"><span>' + esc(w.name) + '</span><button class="btn icon mini" data-rowmenu title="줄 메뉴">⋯</button></td>';
+        const dc = w.dept && DB.dept(w.dept) ? '<small class="muted" title="' + esc(DB.deptLabel(w.dept)) + '">' + esc(DB.dept(w.dept).code) + "</small> " : "";
+        let tr = '<tr data-w="' + w.id + '"><td class="sticky-col name"><span>' + dc + esc(w.name) + '</span><button class="btn icon mini" data-rowmenu title="줄 메뉴">⋯</button></td>';
         for (let d = 1; d <= n; d++) {
           const date = ym + "-" + App.pad2(d), wd = App.dow(date), rs = idx[w.id + "|" + date] || [];
           const v = rs.reduce((s, r) => s + (Number(r[field]) || 0), 0);
@@ -172,7 +184,7 @@
         '<div class="toolbar"><span class="muted">한 번 눌러 넣기:</span><div class="seg">' +
           '<button data-quick="" class="' + (st.quick === "" ? "on" : "") + '">끄기(직접 적기)</button>' +
           quick.map(q => '<button data-quick="' + q + '" class="' + (String(st.quick) === String(q) ? "on" : "") + '">' + App.dec(q) + "</button>").join("") + "</div>" +
-          '<label class="check"><input type="checkbox" data-only ' + (st.onlyWorked ? "checked" : "") + "> 이 달에 일한 사람만</label>" +
+          '<label class="check"><input type="checkbox" data-only ' + (st.onlyWorked ? "checked" : "") + "> 이 달에 일한 사람만</label>" + deptSelect() +
         "</div>" +
         (ws.length ? '<div class="table-wrap grid-wrap"><table class="grid"><thead>' + head + "</thead><tbody>" + body + '</tbody><tfoot><tr><td class="sticky-col">합계</td>' + Array.from({ length: n }, (_, i) => '<td class="tot" data-c="' + ym + "-" + App.pad2(i + 1) + '"></td>').join("") + '<td></td><td class="tot" data-g="days"></td><td class="tot" data-g="hours"></td><td class="tot r" data-g="amt"></td></tr></tfoot></table></div>'
           : '<p class="empty">표에 보여줄 근로자가 없어요. <a href="#workers">근로자 관리</a>에서 먼저 등록해 주세요.</p>') +
@@ -181,7 +193,7 @@
     }
     function totals() {
       const ym = st.ym, recs = DB.recordsBetween(ym + "-01", ym + "-31"), byW = {}, byD = {};
-      recs.forEach(r => { (byW[r.wid] || (byW[r.wid] = [])).push(r); byD[r.date] = (byD[r.date] || 0) + (Number(r[st.mode]) || 0); });
+      recs.filter(r => inDeptId(r.wid)).forEach(r => { (byW[r.wid] || (byW[r.wid] = [])).push(r); byD[r.date] = (byD[r.date] || 0) + (Number(r[st.mode]) || 0); });
       let gd = 0, gh = 0, ga = 0;
       el.querySelectorAll("tbody tr[data-w]").forEach(tr => {
         const w = DB.worker(tr.getAttribute("data-w")), b = Calc.basic(w, byW[w.id] || [], DB.settings());
@@ -217,7 +229,7 @@
       const qk = t.closest("[data-quick]"); if (qk) { st.quick = qk.getAttribute("data-quick"); draw(); return; }
       if (t.closest("[data-detail]")) { openDetail(last && document.body.contains(last) ? last : null); return; }
       if (t.closest("[data-xlsx]")) { exportGrid(); return; }
-      const day = t.closest("th[data-day]"); if (day) { dayEntry(day.getAttribute("data-day"), draw); return; }
+      const day = t.closest("th[data-day]"); if (day) { dayEntry(day.getAttribute("data-day"), draw, st.dept); return; }
       if (t.closest("[data-rowmenu]")) { rowMenu(DB.worker(t.closest("tr").getAttribute("data-w"))); return; }
       const inp = t.closest("td.cell input");
       if (inp) {
@@ -232,6 +244,7 @@
     el.onchange = e => {
       if (e.target.matches("td.cell input")) commit(e.target);
       if (e.target.matches("[data-only]")) { st.onlyWorked = e.target.checked; draw(); }
+      deptChanged(e, draw);
     };
     el.ondblclick = e => { const inp = e.target.closest("td.cell input"); if (inp) openDetail(inp); };
     el.addEventListener("focusin", e => { if (e.target.matches("td.cell input")) { last = e.target; if (st.quick === "") e.target.select(); } });
@@ -277,11 +290,11 @@
     }
     function exportGrid() {
       const ym = st.ym, n = App.monthDays(ym), idx = monthIndex(ym), ws = monthWorkers(ym, idx);
-      const head = ["이름"]; for (let d = 1; d <= n; d++) head.push(d + "일");
+      const head = ["부서", "이름"]; for (let d = 1; d <= n; d++) head.push(d + "일");
       head.push("일한 날", "일수 합", "시간 합", "금액");
       const rows = [head];
       ws.forEach(w => {
-        const row = [w.name], all = [];
+        const row = [DB.deptLabel(w.dept), w.name], all = [];
         for (let d = 1; d <= n; d++) {
           const rs = idx[w.id + "|" + ym + "-" + App.pad2(d)] || []; rs.forEach(r => all.push(r));
           const v = rs.reduce((s, r) => s + (Number(r[st.mode]) || 0), 0);
@@ -290,7 +303,7 @@
         const b = Calc.basic(w, all, DB.settings());
         row.push(b.workDays, b.sumDays, b.sumHours, b.amount); rows.push(row);
       });
-      App.Xlsx.save("출역표_" + ym + "_" + (st.mode === "days" ? "일수" : "시간") + ".xlsx", [{ name: ym, rows, widths: [12].concat(Array(n).fill(5)) }]);
+      App.Xlsx.save("출역표_" + ym + "_" + (st.mode === "days" ? "일수" : "시간") + ".xlsx", [{ name: ym, rows, widths: [14, 12].concat(Array(n).fill(5)) }]);
     }
     draw();
   }
@@ -303,7 +316,7 @@
       const w = st.calWorker ? DB.worker(st.calWorker) : null;
       if (st.calWorker && !w) st.calWorker = "";
       const recs = DB.recordsBetween(ym + "-01", ym + "-31");
-      const byD = {}; recs.forEach(r => { if (!w || r.wid === w.id) (byD[r.date] || (byD[r.date] = [])).push(r); });
+      const byD = {}; recs.forEach(r => { if (w ? r.wid === w.id : inDeptId(r.wid)) (byD[r.date] || (byD[r.date] = [])).push(r); });
       const lead = (App.dow(ym + "-01") - ws + 7) % 7, today = App.today();
       let cells = "";
       for (let i = 0; i < lead; i++) cells += '<div class="cal-cell off"></div>';
@@ -329,8 +342,8 @@
         const b = Calc.basic(w, recs.filter(r => r.wid === w.id), S);
         sum = '<p class="sum-line">' + esc(w.name) + " · " + App.monthLabel(ym) + ": 일한 날 <b>" + b.workDays + "일</b> · 일수 합 <b>" + App.dec(b.sumDays) + "</b> · 시간 합 <b>" + App.dec(b.sumHours) + "</b> · 금액 <b>" + App.won(b.amount) + "</b></p>";
       }
-      el.innerHTML = '<div class="toolbar">' + monthNav() +
-        '<select data-cw><option value="">모든 근로자 (날짜를 눌러 한꺼번에 입력)</option>' + DB.workers().filter(x => x.active !== false || x.id === st.calWorker).map(x => '<option value="' + x.id + '"' + (x.id === st.calWorker ? " selected" : "") + ">" + esc(x.name) + " (달력에 바로 적기)</option>").join("") + "</select></div>" +
+      el.innerHTML = '<div class="toolbar">' + monthNav() + deptSelect() +
+        '<select data-cw><option value="">모든 근로자 (날짜를 눌러 한꺼번에 입력)</option>' + DB.workers().filter(x => (x.active !== false && DB.inDept(x, st.dept)) || x.id === st.calWorker).map(x => '<option value="' + x.id + '"' + (x.id === st.calWorker ? " selected" : "") + ">" + esc(x.name) + " (달력에 바로 적기)</option>").join("") + "</select></div>" +
         '<div class="cal"><div class="cal-head">' + order.map(i => '<div class="' + (i === 0 ? "sun" : i === 6 ? "sat" : "") + '">' + App.DOW[i] + "</div>").join("") + '</div><div class="cal-body">' + cells + "</div></div>" + sum +
         '<p class="muted small">' + (w ? "칸에 일수나 시간을 적으면 바로 저장돼요. 장소·메모는 ✎ 를 눌러 적어요." : "날짜를 누르면 그날 일한 사람들을 한꺼번에 적을 수 있어요. 위에서 사람을 고르면 달력에 바로 적을 수 있어요.") + "</p>";
     }
@@ -339,10 +352,11 @@
       const cell = e.target.closest(".cal-cell[data-date]"); if (!cell) return;
       const date = cell.getAttribute("data-date"), w = st.calWorker && DB.worker(st.calWorker);
       if (w) { if (e.target.closest("[data-open]") || (e.target.matches("input") && e.target.readOnly)) dayDetail(w, date, draw); }
-      else dayEntry(date, draw);
+      else dayEntry(date, draw, st.dept);
     };
     el.onchange = e => {
       if (e.target.matches("[data-cw]")) { st.calWorker = e.target.value; draw(); return; }
+      if (deptChanged(e, () => { if (st.calWorker && !DB.inDept(DB.worker(st.calWorker) || {}, st.dept)) st.calWorker = ""; draw(); })) return;
       const inp = e.target.closest(".cal-in input"); if (!inp) return;
       const v = App.toNum(inp.value);
       if (inp.value.trim() !== "" && (v === null || v < 0)) App.toast("숫자만 적어 주세요.");
@@ -541,8 +555,8 @@
     const S = DB.settings();
     const f = { wid: "", site: "", q: "" };
     function rows() {
-      return DB.recordsBetween(st.ym + "-01", st.ym + "-31").filter(r => (!f.wid || r.wid === f.wid) && (!f.site || r.site === f.site) &&
-        (!f.q || ((DB.worker(r.wid) || {}).name || "").indexOf(f.q) >= 0 || (r.memo || "").indexOf(f.q) >= 0 || (r.site || "").indexOf(f.q) >= 0 || (r.slip || "").indexOf(f.q) >= 0))
+      return DB.recordsBetween(st.ym + "-01", st.ym + "-31").filter(r => (!f.wid || r.wid === f.wid) && (!f.site || r.site === f.site) && (!st.dept || inDeptId(r.wid)) &&
+        (!f.q || ((DB.worker(r.wid) || {}).name || "").indexOf(f.q) >= 0 || DB.deptLabel((DB.worker(r.wid) || {}).dept).indexOf(f.q) >= 0 || (r.memo || "").indexOf(f.q) >= 0 || (r.site || "").indexOf(f.q) >= 0 || (r.slip || "").indexOf(f.q) >= 0))
         .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
     }
     function draw() {
@@ -551,15 +565,15 @@
       const html = list.map(r => {
         const w = DB.worker(r.wid) || { name: "(지워진 사람)", payType: "daily", rate: 0 };
         const am = Calc.recAmount(r, w, S); d += Number(r.days) || 0; h += Number(r.hours) || 0; a += am;
-        return '<tr data-id="' + r.id + '"><td><input type="checkbox" data-ck></td><td>' + r.date + " (" + App.DOW[App.dow(r.date)] + ")</td><td>" + esc(w.name) + "</td><td class='r'>" + (r.days ? App.dec(r.days) : "") + "</td><td class='r'>" + (r.hours ? App.dec(r.hours) : "") + "</td><td class='r'>" + (r.rate !== undefined ? App.num(r.rate) : "") + "</td><td class='r'>" + (am ? App.num(am) : "") + "</td><td>" + esc(r.site || "") + "</td><td>" + esc(r.memo || "") + "</td><td class='muted small'>" + esc(r.slip || "") + "</td></tr>";
+        return '<tr data-id="' + r.id + '"><td><input type="checkbox" data-ck></td><td>' + r.date + " (" + App.DOW[App.dow(r.date)] + ")</td><td>" + esc(DB.deptLabel(w.dept)) + "</td><td>" + esc(w.name) + "</td><td class='r'>" + (r.days ? App.dec(r.days) : "") + "</td><td class='r'>" + (r.hours ? App.dec(r.hours) : "") + "</td><td class='r'>" + (r.rate !== undefined ? App.num(r.rate) : "") + "</td><td class='r'>" + (am ? App.num(am) : "") + "</td><td>" + esc(r.site || "") + "</td><td>" + esc(r.memo || "") + "</td><td class='muted small'>" + esc(r.slip || "") + "</td></tr>";
       }).join("");
-      el.innerHTML = '<div class="toolbar">' + monthNav() +
-        '<select data-f="wid"><option value="">모든 근로자</option>' + DB.workers().map(w => '<option value="' + w.id + '"' + (f.wid === w.id ? " selected" : "") + ">" + esc(w.name) + "</option>").join("") + "</select>" +
+      el.innerHTML = '<div class="toolbar">' + monthNav() + deptSelect() +
+        '<select data-f="wid"><option value="">모든 근로자</option>' + DB.workers().filter(w => DB.inDept(w, st.dept) || w.id === f.wid).map(w => '<option value="' + w.id + '"' + (f.wid === w.id ? " selected" : "") + ">" + esc(w.name) + "</option>").join("") + "</select>" +
         '<select data-f="site"><option value="">모든 장소</option>' + DB.sites().map(s => "<option" + (f.site === s ? " selected" : "") + ">" + esc(s) + "</option>").join("") + "</select>" +
         '<input data-f="q" placeholder="🔍 찾기" value="' + esc(f.q) + '" style="max-width:150px"><span class="grow"></span>' +
         '<button class="btn danger" data-delsel>고른 것 지우기</button><button class="btn" data-xlsx>엑셀로 내려받기</button></div>' +
-        (list.length ? '<div class="table-wrap"><table class="tbl hover"><thead><tr><th><input type="checkbox" data-ckall></th><th>날짜</th><th>이름</th><th>일수</th><th>시간</th><th>그날 단가</th><th>금액</th><th>근무 장소</th><th>메모</th><th>전표</th></tr></thead><tbody>' + html +
-          "</tbody><tfoot><tr><td></td><td colspan='2'>합계 " + list.length + "건</td><td class='r'>" + App.dec(d) + "</td><td class='r'>" + App.dec(h) + "</td><td></td><td class='r'>" + App.num(a) + "</td><td colspan='3'></td></tr></tfoot></table></div><p class='muted small'>줄을 누르면 고칠 수 있어요. 금액은 일급·시급인 사람만 보여요.</p>"
+        (list.length ? '<div class="table-wrap"><table class="tbl hover"><thead><tr><th><input type="checkbox" data-ckall></th><th>날짜</th><th>부서</th><th>이름</th><th>일수</th><th>시간</th><th>그날 단가</th><th>금액</th><th>근무 장소</th><th>메모</th><th>전표</th></tr></thead><tbody>' + html +
+          "</tbody><tfoot><tr><td></td><td colspan='3'>합계 " + list.length + "건</td><td class='r'>" + App.dec(d) + "</td><td class='r'>" + App.dec(h) + "</td><td></td><td class='r'>" + App.num(a) + "</td><td colspan='3'></td></tr></tfoot></table></div><p class='muted small'>줄을 누르면 고칠 수 있어요. 금액은 일급·시급인 사람만 보여요.</p>"
           : '<p class="empty">' + App.monthLabel(st.ym) + "에는 기록이 없어요.</p>");
     }
     el.onclick = e => {
@@ -574,14 +588,14 @@
         return;
       }
       if (t.closest("[data-xlsx]")) {
-        const out = [["날짜", "이름", "일수", "시간", "근무장소", "메모", "단가", "금액"]];
-        rows().forEach(r => { const w = DB.worker(r.wid) || { name: "", payType: "daily", rate: 0 }; out.push([r.date, w.name, r.days || "", r.hours || "", r.site || "", r.memo || "", r.rate !== undefined ? r.rate : "", Calc.recAmount(r, w, S)]); });
+        const out = [["날짜", "부서", "이름", "일수", "시간", "근무장소", "메모", "단가", "금액"]];
+        rows().forEach(r => { const w = DB.worker(r.wid) || { name: "", payType: "daily", rate: 0 }; out.push([r.date, DB.deptLabel(w.dept), w.name, r.days || "", r.hours || "", r.site || "", r.memo || "", r.rate !== undefined ? r.rate : "", Calc.recAmount(r, w, S)]); });
         App.Xlsx.save("근무기록_" + st.ym + ".xlsx", [{ name: st.ym, rows: out }]); return;
       }
       const tr = t.closest("tr[data-id]");
       if (tr) { const r = DB.records().filter(x => x.id === tr.getAttribute("data-id"))[0]; const w = r && DB.worker(r.wid); if (w) dayDetail(w, r.date, draw); }
     };
-    el.onchange = e => { const k = e.target.getAttribute("data-f"); if (k === "wid" || k === "site") { f[k] = e.target.value; draw(); } };
+    el.onchange = e => { if (deptChanged(e, draw)) return; const k = e.target.getAttribute("data-f"); if (k === "wid" || k === "site") { f[k] = e.target.value; draw(); } };
     el.oninput = e => { if (e.target.getAttribute("data-f") === "q") { f.q = e.target.value.trim(); const pos = e.target.selectionStart; draw(); const i = el.querySelector('[data-f="q"]'); i.focus(); i.setSelectionRange(pos, pos); } };
     draw();
   }

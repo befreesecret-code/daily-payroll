@@ -48,7 +48,8 @@ docs/조사결과.md        다른 프로그램 기능·후기·세법 조사 �
 
 ## 자료 모양
 
-- 근로자: `{ id, name, type(구분 id), payType(daily/hourly/weekly/monthly), rate, active, ...항목 id별 값 }`
+- 근로자: `{ id, name, dept(부서 id), type(구분 id), payType(daily/hourly/weekly/monthly), rate, active, ...항목 id별 값 }`
+- 부서: 설정의 `depts: [{ id, code(부서코드), name }]`. 화면에는 `DB.deptLabel(id)` = "코드 이름". 부서로 거를 때는 `DB.inDept(근로자, 부서id)` (""=모두, "-"=부서 없음)
 - 근무 기록: `{ id, date("YYYY-MM-DD"), wid, days?, hours?, rate?(그날 단가), site?, memo?, slip?(전표 번호) }`
 - 급여대장: `{ id, title, from, to, payDate, rows:[{ worker(복사본), basic, lines, payTotal, dedTotal, net, paid }] }` — 저장할 때의 금액을 그대로 보관한다.
 - 계산식에서 쓰는 이름은 설정의 세율·기준값(`consts`) 이름, 계산 항목 이름, 그리고 `App.Calc.varList()` 에 있는 것들이다.

@@ -1,7 +1,7 @@
 // 명세서·출력: 급여대장, 급여명세서 인쇄, 명세서 양식 편집(워드처럼), 신고 자료, 집계
 (function () {
   const DB = App.DB, Calc = App.Calc, esc = App.esc;
-  const st = { pid: "", ym: App.thisMonth(), year: App.today().slice(0, 4) };
+  const st = { dept: "", pid: "", ym: App.thisMonth(), year: App.today().slice(0, 4) };
 
   // ───── 급여명세서 만들기 ─────
   const Slip = {
@@ -10,7 +10,7 @@
       const S = DB.settings();
       return {
         "회사·기간": ["회사명", "사업자번호", "대표자", "회사주소", "회사전화", "기간", "지급일"],
-        "근로자": ["이름", "구분", "급여형태", "단가"].concat(S.fields.filter(f => ["name", "type", "payType", "rate"].indexOf(f.id) < 0).map(f => f.label.replace(/\s/g, ""))),
+        "근로자": ["이름", "부서", "부서코드", "부서이름", "구분", "급여형태", "단가"].concat(S.fields.filter(f => ["name", "dept", "type", "payType", "rate"].indexOf(f.id) < 0).map(f => f.label.replace(/\s/g, ""))),
         "근무·금액": ["근무일수", "공수", "근무시간", "지급합계", "공제합계", "실지급액"].concat(S.items.map(i => Calc.varName(i.name)).filter((v, i, a) => a.indexOf(v) === i)),
         "표": ["지급내역표", "공제내역표", "근무내역표", "계산방법"]
       };
@@ -22,6 +22,8 @@
         이름: w.name, 구분: DB.typeName(w.type), 급여형태: DB.payTypeName(w.payType), 단가: App.won(w.rate),
         근무일수: row.basic.workDays + "일", 공수: App.dec(row.basic.sumDays), 근무시간: row.basic.sumHours ? App.dec(row.basic.sumHours) + "시간" : "-",
         지급합계: App.won(row.payTotal), 공제합계: App.won(row.dedTotal), 실지급액: App.won(row.net) });
+      const dp = DB.dept(w.dept);
+      Object.assign(v, { 부서: DB.deptLabel(w.dept), 부서코드: dp ? dp.code : "", 부서이름: dp ? dp.name : "" });
       S.fields.forEach(f => { const k = f.label.replace(/\s/g, ""); if (!(k in v)) v[k] = w[f.id] === undefined ? "" : (f.type === "money" ? App.won(w[f.id]) : w[f.id]); });
       S.items.forEach(i => { const k = Calc.varName(i.name); if (!(k in v)) v[k] = App.won(0); });
       row.lines.forEach(l => { v[Calc.varName(l.name)] = App.won(row.lines.filter(x => x.name === l.name).reduce((s, x) => s + x.amount, 0)); });
@@ -51,6 +53,14 @@
   };
   App.Slip = Slip;
 
+  function deptSelect() {
+    if (!DB.depts().length) { st.dept = ""; return ""; }
+    if (st.dept && st.dept !== "-" && !DB.dept(st.dept)) st.dept = "";
+    return '<select data-dept title="부서로 걸러 보기">' + App.Workers.deptOptions(st.dept, false, "모든 부서") + '<option value="-"' + (st.dept === "-" ? " selected" : "") + ">부서 없는 사람</option></select>";
+  }
+  // 급여대장 줄 중에서 고른 부서만. [{r, i(원래 번호)}]
+  const deptRowsOf = pr => pr.rows.map((r, i) => ({ r, i })).filter(x => DB.inDept(x.r.worker, st.dept));
+
   function payrollPicker() {
     const list = DB.payrolls().slice().reverse();
     if (!list.some(p => p.id === st.pid)) st.pid = list.length ? list[0].id : "";
@@ -63,29 +73,33 @@
   function ledgerTab(el) {
     function draw() {
       if (!DB.payrolls().length) { el.innerHTML = noPayroll; return; }
-      const picker = payrollPicker(), pr = curPayroll();
-      const L = App.Payroll.ledger(pr.rows);
-      const paid = pr.rows.filter(r => r.paid), left = pr.rows.filter(r => !r.paid).reduce((s, r) => s + r.net, 0);
-      el.innerHTML = '<div class="toolbar">' + picker + '<span class="grow"></span><button class="btn" data-print>인쇄</button><button class="btn" data-xlsx>엑셀로 내려받기</button><button class="btn" data-bank>이체 목록 엑셀</button><button class="btn danger" data-del>이 급여대장 지우기</button></div>' +
-        '<p class="sum-line">급여 주는 날 <b>' + esc(pr.payDate) + "</b> · 준 사람 <b>" + paid.length + " / " + pr.rows.length + "명</b> · 아직 안 준 돈 <b>" + App.won(left) + '</b> <button class="btn small" data-allpaid>모두 줬어요</button></p>' +
-        '<div class="table-wrap">' + App.Payroll.ledgerHtml(L, { pre: { head: "줬어요", cell: i => '<input type="checkbox" data-paid="' + i + '" ' + (pr.rows[i].paid ? "checked" : "") + ">" } }) + "</div>" +
-        '<p class="muted small">돈을 준 사람은 "줬어요" 칸을 눌러 표시해 두세요. 이 급여대장은 저장할 때의 금액 그대로예요. 다시 계산하려면 급여 계산에서 새로 저장해 주세요.</p>';
+      const picker = payrollPicker(), pr = curPayroll(), sel = deptSelect();
+      const xs = deptRowsOf(pr), rows = xs.map(x => x.r);
+      const L = App.Payroll.ledger(rows);
+      const paid = rows.filter(r => r.paid), left = rows.filter(r => !r.paid).reduce((s, r) => s + r.net, 0);
+      el.innerHTML = '<div class="toolbar">' + picker + sel + '<span class="grow"></span><button class="btn" data-print>인쇄</button><button class="btn" data-xlsx>엑셀로 내려받기</button><button class="btn" data-bank>이체 목록 엑셀</button><button class="btn danger" data-del>이 급여대장 지우기</button></div>' +
+        '<p class="sum-line">급여 주는 날 <b>' + esc(pr.payDate) + "</b> · 준 사람 <b>" + paid.length + " / " + rows.length + "명</b> · 아직 안 준 돈 <b>" + App.won(left) + '</b> <button class="btn small" data-allpaid>모두 줬어요</button></p>' +
+        (rows.length ? '<div class="table-wrap">' + App.Payroll.ledgerHtml(L, { pre: { head: "줬어요", cell: i => '<input type="checkbox" data-paid="' + xs[i].i + '" ' + (xs[i].r.paid ? "checked" : "") + ">" } }) + "</div>" : '<p class="empty">이 급여대장에는 고른 부서의 사람이 없어요.</p>') +
+        '<p class="muted small">돈을 준 사람은 "줬어요" 칸을 눌러 표시해 두세요. 이 급여대장은 저장할 때의 금액 그대로예요. 다시 계산하려면 급여 계산에서 새로 저장해 주세요.</p>' +
+        (sel && rows.length ? '<h3>부서별 합계</h3>' + App.Payroll.deptSummaryHtml(rows) : "");
     }
     el.onchange = e => {
       if (e.target.matches("[data-pid]")) { st.pid = e.target.value; draw(); }
+      if (e.target.matches("[data-dept]")) { st.dept = e.target.value; draw(); }
       if (e.target.matches("[data-paid]")) { curPayroll().rows[+e.target.getAttribute("data-paid")].paid = e.target.checked; DB.savePayrolls(); draw(); }
     };
     el.onclick = e => {
       const pr = curPayroll(); if (!pr) return;
-      const L = App.Payroll.ledger(pr.rows);
-      if (e.target.closest("[data-allpaid]")) { pr.rows.forEach(r => r.paid = true); DB.savePayrolls(); draw(); }
-      else if (e.target.closest("[data-xlsx]")) App.Xlsx.save("급여대장_" + pr.from + "_" + pr.to + ".xlsx", [{ name: "급여대장", rows: [L.head].concat(L.body, [L.total]) }]);
+      const rows = deptRowsOf(pr).map(x => x.r), L = App.Payroll.ledger(rows), hasDept = DB.depts().length > 0;
+      const tag = st.dept ? "_" + (st.dept === "-" ? "부서없음" : DB.dept(st.dept).code) : "";
+      if (e.target.closest("[data-allpaid]")) { rows.forEach(r => r.paid = true); DB.savePayrolls(); draw(); }
+      else if (e.target.closest("[data-xlsx]")) App.Xlsx.save("급여대장_" + pr.from + "_" + pr.to + tag + ".xlsx", [{ name: "급여대장", rows: [L.head].concat(L.body, [L.total]) }].concat(hasDept ? [App.Payroll.deptSheet(rows)] : []));
       else if (e.target.closest("[data-bank]")) {
-        const miss = pr.rows.filter(r => !r.worker.account).length;
-        App.Xlsx.save("이체목록_" + pr.payDate + ".xlsx", [{ name: "이체", rows: [["은행", "계좌번호", "받는 사람", "금액", "메모"]].concat(pr.rows.filter(r => r.net > 0).map(r => [r.worker.bank || "", r.worker.account || "", r.worker.name, r.net, pr.title])) }]);
+        const miss = rows.filter(r => !r.worker.account).length;
+        App.Xlsx.save("이체목록_" + pr.payDate + tag + ".xlsx", [{ name: "이체", rows: [["은행", "계좌번호", "받는 사람", "금액", "메모"]].concat(rows.filter(r => r.net > 0).map(r => [r.worker.bank || "", r.worker.account || "", r.worker.name, r.net, pr.title])) }]);
         if (miss) App.toast("계좌번호가 없는 사람이 " + miss + "명 있어요. 설정 → 근로자 항목에서 '은행', '계좌번호'를 켜고 적어 주세요.", 5000);
       }
-      else if (e.target.closest("[data-print]")) App.print('<div class="print-doc"><h2>' + esc(pr.title) + "</h2><p>" + esc(DB.settings().company.name) + " · " + pr.from + " ~ " + pr.to + " · 급여 주는 날 " + esc(pr.payDate) + "</p>" + App.Payroll.ledgerHtml(L) + "</div>");
+      else if (e.target.closest("[data-print]")) App.print('<div class="print-doc"><h2>' + esc(pr.title) + "</h2><p>" + esc(DB.settings().company.name) + " · " + pr.from + " ~ " + pr.to + " · 급여 주는 날 " + esc(pr.payDate) + (st.dept ? " · " + esc(st.dept === "-" ? "부서 없는 사람" : DB.deptLabel(st.dept)) : "") + "</p>" + App.Payroll.ledgerHtml(L) + (hasDept ? "<h3>부서별 합계</h3>" + App.Payroll.deptSummaryHtml(rows) : "") + "</div>");
       else if (e.target.closest("[data-del]")) App.ask("'" + pr.title + "' 급여대장을 지울까요?\n(근무 기록은 지워지지 않아요)", "지우기", true).then(ok => { if (ok) { const a = DB.payrolls(); a.splice(a.indexOf(pr), 1); DB.savePayrolls(); draw(); } });
     };
     draw();
@@ -96,24 +110,26 @@
     let pick = {}, view = 0;
     function draw() {
       if (!DB.payrolls().length) { el.innerHTML = noPayroll; return; }
-      const picker = payrollPicker(), pr = curPayroll(), tpl = DB.settings().template;
-      if (view >= pr.rows.length) view = 0;
-      el.innerHTML = '<div class="toolbar">' + picker + '<span class="grow"></span><button class="btn" data-edit>양식 고치기</button><button class="btn primary" data-print>고른 사람 인쇄 / PDF 저장</button></div>' +
+      const picker = payrollPicker(), pr = curPayroll(), tpl = DB.settings().template, sel = deptSelect();
+      const xs = deptRowsOf(pr);
+      if (!xs.some(x => x.i === view)) view = xs.length ? xs[0].i : 0;
+      el.innerHTML = '<div class="toolbar">' + picker + sel + '<span class="grow"></span><button class="btn" data-edit>양식 고치기</button><button class="btn primary" data-print>고른 사람 인쇄 / PDF 저장</button></div>' +
         '<div class="slip-layout"><div class="card slip-people"><label class="check"><input type="checkbox" data-all checked> <b>모두 고르기</b></label>' +
-        pr.rows.map((r, i) => '<div class="person' + (i === view ? " on" : "") + '" data-i="' + i + '"><input type="checkbox" data-ck="' + i + '" ' + (pick[i] === false ? "" : "checked") + "> <span>" + esc(r.worker.name) + '</span><small class="muted">' + App.won(r.net) + "</small></div>").join("") + "</div>" +
-        '<div class="slip-paper"><div class="slip">' + Slip.render(tpl, pr, pr.rows[view]) + "</div></div></div>" +
+        xs.map(({ r, i }) => '<div class="person' + (i === view ? " on" : "") + '" data-i="' + i + '"><input type="checkbox" data-ck="' + i + '" ' + (pick[i] === false ? "" : "checked") + "> <span>" + esc(r.worker.name) + '</span><small class="muted">' + App.won(r.net) + "</small></div>").join("") + (xs.length ? "" : '<p class="muted small">고른 부서의 사람이 없어요.</p>') + "</div>" +
+        '<div class="slip-paper"><div class="slip">' + (xs.length ? Slip.render(tpl, pr, pr.rows[view]) : "") + "</div></div></div>" +
         '<p class="muted small">이름을 누르면 그 사람의 명세서를 미리 볼 수 있어요. 인쇄 창에서 "PDF로 저장"을 고르면 파일로 남길 수 있어요. 문자나 카카오톡으로 보낼 때는 PDF로 저장해서 보내 주세요.</p>';
     }
     el.onchange = e => {
       if (e.target.matches("[data-pid]")) { st.pid = e.target.value; pick = {}; view = 0; draw(); }
-      else if (e.target.matches("[data-all]")) { const pr = curPayroll(); pr.rows.forEach((r, i) => pick[i] = e.target.checked); el.querySelectorAll("[data-ck]").forEach(c => c.checked = e.target.checked); }
+      else if (e.target.matches("[data-dept]")) { st.dept = e.target.value; draw(); }
+      else if (e.target.matches("[data-all]")) { deptRowsOf(curPayroll()).forEach(x => pick[x.i] = e.target.checked); el.querySelectorAll("[data-ck]").forEach(c => c.checked = e.target.checked); }
       else if (e.target.matches("[data-ck]")) pick[e.target.getAttribute("data-ck")] = e.target.checked;
     };
     el.onclick = e => {
       if (e.target.closest("[data-edit]")) { App.setTab("reports", "tpl"); App.refresh(); return; }
       if (e.target.closest("[data-print]")) {
         const pr = curPayroll(), tpl = DB.settings().template;
-        const rows = pr.rows.filter((r, i) => pick[i] !== false);
+        const rows = deptRowsOf(pr).filter(x => pick[x.i] !== false).map(x => x.r);
         if (!rows.length) { App.toast("인쇄할 사람을 골라 주세요."); return; }
         App.print(rows.map(r => '<div class="slip slip-page">' + Slip.render(tpl, pr, r) + "</div>").join("")); return;
       }
@@ -233,20 +249,63 @@
         s.people[r.wid] = 1; s.days += Number(r.days) || 0; s.hours += Number(r.hours) || 0; s.amt += Calc.recAmount(r, w, S);
       });
       const sk = Object.keys(site).sort();
+      const hasDept = DB.depts().length > 0, sel = deptSelect();
+      // 이 달 부서별 (근무 기록 기준, 세금 떼기 전 기본급)
+      const md = {};
+      recs.forEach(r => {
+        const w = DB.worker(r.wid); if (!w) return;
+        const d = DB.dept(w.dept), k = d ? d.id : "-";
+        const x = md[k] || (md[k] = { code: d ? d.code : "", name: d ? d.name : "(부서 없음)", people: {}, days: {}, sumDays: 0, hours: 0, amt: 0 });
+        x.people[r.wid] = 1; x.days[r.wid + r.date] = 1; x.sumDays += Number(r.days) || 0; x.hours += Number(r.hours) || 0; x.amt += Calc.recAmount(r, w, S);
+      });
+      const mk = DB.depts().map(d => d.id).concat(["-"]).filter(k => md[k]);
       // 올해 사람별·달별 금액
       const y = st.year, all = DB.recordsBetween(y + "-01-01", y + "-12-31"), byW = {};
       all.forEach(r => { const m = +r.date.slice(5, 7); ((byW[r.wid] || (byW[r.wid] = {}))[m] || (byW[r.wid][m] = [])).push(r); });
-      const yrows = DB.workers().filter(w => byW[w.id]).map(w => { const a = []; let t = 0; for (let m = 1; m <= 12; m++) { const v = byW[w.id][m] ? Calc.basic(w, byW[w.id][m], S).amount : 0; a.push(v); t += v; } return { w, a, t }; });
-      el.innerHTML = '<div class="toolbar"><div class="month-nav"><button class="btn icon" data-m="-1">◀</button><b>' + App.monthLabel(ym) + '</b><button class="btn icon" data-m="1">▶</button></div></div>' +
+      const yrowsAll = DB.workers().filter(w => byW[w.id]).map(w => { const a = []; let t = 0; for (let m = 1; m <= 12; m++) { const v = byW[w.id][m] ? Calc.basic(w, byW[w.id][m], S).amount : 0; a.push(v); t += v; } return { w, a, t }; });
+      const yrows = yrowsAll.filter(r => DB.inDept(r.w, st.dept));
+      // 올해 부서별·달별
+      const yd = {};
+      yrowsAll.forEach(r => { const d = DB.dept(r.w.dept), k = d ? d.id : "-"; const x = yd[k] || (yd[k] = { label: d ? DB.deptLabel(d.id) : "(부서 없음)", a: Array(12).fill(0), t: 0 }); r.a.forEach((v, i) => x.a[i] += v); x.t += r.t; });
+      const yk = DB.depts().map(d => d.id).concat(["-"]).filter(k => yd[k]);
+      const months = Array.from({ length: 12 }, (_, i) => "<th>" + (i + 1) + "월</th>").join("");
+      const sumRow = (label, list) => { const a = Array(12).fill(0); let t = 0; list.forEach(r => { r.a.forEach((v, i) => a[i] += v); t += r.t; }); return "<tfoot><tr><td" + (label[1] ? ' colspan="2"' : "") + ">" + label[0] + "</td>" + a.map(v => "<td class='r'>" + (v ? App.num(v) : "") + "</td>").join("") + "<td class='r'>" + App.num(t) + "</td></tr></tfoot>"; };
+      el.innerHTML = '<div class="toolbar"><div class="month-nav"><button class="btn icon" data-m="-1">◀</button><b>' + App.monthLabel(ym) + '</b><button class="btn icon" data-m="1">▶</button></div><span class="grow"></span><button class="btn" data-xlsx>엑셀로 내려받기</button></div>' +
+        (hasDept ? "<h3>부서별 (" + App.monthLabel(ym) + ")</h3>" +
+          (mk.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>부서코드</th><th>부서 이름</th><th>사람 수</th><th>일한 날(사람×날)</th><th>일수 합</th><th>시간 합</th><th>금액(기본급)</th></tr></thead><tbody>' +
+            mk.map(k => { const x = md[k]; return "<tr><td>" + esc(x.code) + "</td><td>" + esc(x.name) + "</td><td class='r'>" + Object.keys(x.people).length + "명</td><td class='r'>" + Object.keys(x.days).length + "</td><td class='r'>" + App.dec(x.sumDays) + "</td><td class='r'>" + App.dec(x.hours) + "</td><td class='r'>" + App.num(x.amt) + "</td></tr>"; }).join("") +
+            "</tbody><tfoot><tr><td colspan='2'>합계</td><td class='r'>" + mk.reduce((s, k) => s + Object.keys(md[k].people).length, 0) + "명</td><td class='r'>" + mk.reduce((s, k) => s + Object.keys(md[k].days).length, 0) + "</td><td class='r'>" + App.dec(mk.reduce((s, k) => s + md[k].sumDays, 0)) + "</td><td class='r'>" + App.dec(mk.reduce((s, k) => s + md[k].hours, 0)) + "</td><td class='r'>" + App.num(mk.reduce((s, k) => s + md[k].amt, 0)) + "</td></tr></tfoot></table></div>" : '<p class="empty">이 달에는 기록이 없어요.</p>') : "") +
         "<h3>근무 장소별 (" + App.monthLabel(ym) + ")</h3>" +
         (sk.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>근무 장소</th><th>사람 수</th><th>일수 합</th><th>시간 합</th><th>금액(기본급)</th></tr></thead><tbody>' + sk.map(k => "<tr><td>" + esc(k) + "</td><td class='r'>" + Object.keys(site[k].people).length + "</td><td class='r'>" + App.dec(site[k].days) + "</td><td class='r'>" + App.dec(site[k].hours) + "</td><td class='r'>" + App.num(site[k].amt) + "</td></tr>").join("") + "</tbody></table></div>" : '<p class="empty">이 달에는 기록이 없어요.</p>') +
-        '<h3>사람별 한 해 금액 <select data-year>' + [0, 1, 2, 3].map(i => { const yy = String(+App.today().slice(0, 4) - i); return "<option" + (yy === y ? " selected" : "") + ">" + yy + "</option>"; }).join("") + "</select></h3>" +
-        (yrows.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>이름</th>' + Array.from({ length: 12 }, (_, i) => "<th>" + (i + 1) + "월</th>").join("") + "<th>합계</th></tr></thead><tbody>" + yrows.map(r => "<tr><td>" + esc(r.w.name) + "</td>" + r.a.map(v => "<td class='r'>" + (v ? App.num(v) : "") + "</td>").join("") + "<td class='r'><b>" + App.num(r.t) + "</b></td></tr>").join("") + "</tbody></table></div><p class='muted small'>세금을 떼기 전 기본급이에요. (일급·시급·주급·월급 기준)</p>" : '<p class="empty">이 해에는 기록이 없어요.</p>');
+        '<h3>한 해 금액 <select data-year>' + [0, 1, 2, 3].map(i => { const yy = String(+App.today().slice(0, 4) - i); return "<option" + (yy === y ? " selected" : "") + ">" + yy + "</option>"; }).join("") + "</select></h3>" +
+        (hasDept && yk.length ? "<h4>부서별</h4>" + '<div class="table-wrap"><table class="tbl"><thead><tr><th>부서</th>' + months + "<th>합계</th></tr></thead><tbody>" + yk.map(k => "<tr><td>" + esc(yd[k].label) + "</td>" + yd[k].a.map(v => "<td class='r'>" + (v ? App.num(v) : "") + "</td>").join("") + "<td class='r'><b>" + App.num(yd[k].t) + "</b></td></tr>").join("") + "</tbody>" + sumRow(["합계"], yk.map(k => yd[k])) + "</table></div>" : "") +
+        "<h4>사람별 " + sel + "</h4>" +
+        (yrows.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>이름</th>' + (hasDept ? "<th>부서</th>" : "") + months + "<th>합계</th></tr></thead><tbody>" + yrows.map(r => "<tr><td>" + esc(r.w.name) + "</td>" + (hasDept ? "<td>" + esc(DB.deptLabel(r.w.dept)) + "</td>" : "") + r.a.map(v => "<td class='r'>" + (v ? App.num(v) : "") + "</td>").join("") + "<td class='r'><b>" + App.num(r.t) + "</b></td></tr>").join("") + "</tbody>" + sumRow(["합계", hasDept], yrows) + "</table></div>" : '<p class="empty">이 해에는 기록이 없어요.</p>') +
+        "<p class='muted small'>금액은 세금을 떼기 전 기본급이에요. (일급·시급·주급·월급 기준)" + (hasDept ? " 부서는 지금 근로자에게 정해진 부서로 묶어요." : "") + "</p>";
+      // 엑셀용
+      el._sheets = () => {
+        const sh = [];
+        if (hasDept) sh.push({ name: "부서별 " + ym, rows: [["부서코드", "부서 이름", "사람 수", "일한 날", "일수 합", "시간 합", "금액(기본급)"]].concat(mk.map(k => { const x = md[k]; return [x.code, x.name, Object.keys(x.people).length, Object.keys(x.days).length, x.sumDays, x.hours, x.amt]; })) });
+        sh.push({ name: "장소별 " + ym, rows: [["근무 장소", "사람 수", "일수 합", "시간 합", "금액(기본급)"]].concat(sk.map(k => [k, Object.keys(site[k].people).length, site[k].days, site[k].hours, site[k].amt])) });
+        const mh = Array.from({ length: 12 }, (_, i) => (i + 1) + "월");
+        if (hasDept) sh.push({ name: y + " 부서별", rows: [["부서"].concat(mh, ["합계"])].concat(yk.map(k => [yd[k].label].concat(yd[k].a, [yd[k].t]))) });
+        sh.push({ name: y + " 사람별", rows: [["이름", "부서"].concat(mh, ["합계"])].concat(yrows.map(r => [r.w.name, DB.deptLabel(r.w.dept)].concat(r.a, [r.t]))) });
+        return sh;
+      };
     }
-    el.onclick = e => { const m = e.target.closest("[data-m]"); if (m) { st.ym = App.addMonths(st.ym, +m.getAttribute("data-m")); draw(); } };
-    el.onchange = e => { if (e.target.matches("[data-year]")) { st.year = e.target.value; draw(); } };
+    el.onclick = e => {
+      const m = e.target.closest("[data-m]"); if (m) { st.ym = App.addMonths(st.ym, +m.getAttribute("data-m")); draw(); return; }
+      if (e.target.closest("[data-xlsx]")) App.Xlsx.save("집계_" + st.ym + ".xlsx", el._sheets());
+    };
+    el.onchange = e => {
+      if (e.target.matches("[data-year]")) { st.year = e.target.value; draw(); }
+      if (e.target.matches("[data-dept]")) { st.dept = e.target.value; draw(); }
+    };
     draw();
   }
+
+  // 다른 화면에서 "이 급여대장을 보여 줘" 할 때
+  App.Reports = { show(pid) { st.pid = pid; st.dept = ""; } };
 
   App.page({
     id: "reports", name: "명세서·출력", icon: "🖨️",
