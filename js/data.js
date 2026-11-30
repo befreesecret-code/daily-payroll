@@ -115,7 +115,44 @@ App.DB = (function () {
         alertLong: true,
         menu: {}           // 메뉴 숨기기: { reports: false } 처럼
       },
-      template: DEFAULT_TEMPLATE
+      template: DEFAULT_TEMPLATE,
+      // 가게 돈 장부
+      ledger: {
+        // 항목. kind: in(들어온 돈)/out(나간 돈). acct: 세무사에게 보낼 때 쓰는 이름(간편장부 계정과목)
+        // novat: 부가세와 상관없는 항목, personal: 사업과 상관없는 개인 돈(남은 돈 계산에서 뺀다), asset: 오래 쓰는 물건(간편장부의 자산 칸)
+        cats: [
+          { id: "c_sales", name: "매출", kind: "in", acct: "매출액", on: true },
+          { id: "c_in_etc", name: "기타 수입", kind: "in", acct: "기타수입금액", on: true, novat: true },
+          { id: "c_cogs", name: "재료비·물건값", kind: "out", acct: "상품·재료비매입", on: true },
+          { id: "c_labor", name: "인건비", kind: "out", acct: "급료", on: true, novat: true },
+          { id: "c_rent", name: "월세(임차료)", kind: "out", acct: "임차료", on: true },
+          { id: "c_util", name: "전기·가스·수도", kind: "out", acct: "기타비용(수도광열비)", on: true },
+          { id: "c_tel", name: "통신비", kind: "out", acct: "기타비용(통신비)", on: true },
+          { id: "c_supply", name: "소모품", kind: "out", acct: "소모품비", on: true },
+          { id: "c_fee", name: "수수료(카드·배달앱)", kind: "out", acct: "지급수수료", on: true },
+          { id: "c_ad", name: "광고비", kind: "out", acct: "광고선전비", on: true },
+          { id: "c_car", name: "차량·기름값", kind: "out", acct: "차량유지비", on: true },
+          { id: "c_ship", name: "배달·운반비", kind: "out", acct: "운반비", on: true },
+          { id: "c_trip", name: "교통·출장비", kind: "out", acct: "여비교통비", on: true },
+          { id: "c_welfare", name: "식대·복리후생", kind: "out", acct: "복리후생비", on: true },
+          { id: "c_ent", name: "접대비", kind: "out", acct: "기업업무추진비", on: true },
+          { id: "c_repair", name: "수리비", kind: "out", acct: "기타비용(수선비)", on: true },
+          { id: "c_ins", name: "보험료", kind: "out", acct: "기타비용(보험료)", on: true, novat: true },
+          { id: "c_tax", name: "세금·공과금", kind: "out", acct: "제세공과금", on: true, novat: true },
+          { id: "c_int", name: "이자", kind: "out", acct: "지급이자", on: true, novat: true },
+          { id: "c_asset", name: "장비·비품 구입", kind: "out", acct: "사업용 유형자산", on: true, asset: true },
+          { id: "c_out_etc", name: "기타 지출", kind: "out", acct: "기타비용", on: true },
+          { id: "c_personal", name: "개인 돈 (사업 아님)", kind: "out", acct: "사업무관", on: true, novat: true, personal: true }
+        ],
+        methods: ["현금", "카드", "계좌이체", "배달앱", "기타"],
+        salesMethods: ["현금", "카드", "배달앱", "계좌이체"],   // '오늘 매출 마감'에 나오는 칸
+        proofs: ["세금계산서", "계산서", "카드", "현금영수증", "간이영수증", "없음"],
+        taxType: "general",   // general(일반과세자) / simple(간이과세자) / free(면세사업자)
+        simpleRate: 0.15,     // 간이과세자 업종별 부가가치율
+        autoPayroll: true,    // 급여대장을 저장하면 장부에 인건비로 저절로 적기
+        goal: 0,              // 한 달 매출 목표
+        parties: []           // 거래처: { name, bizNo, memo }
+      }
     };
   }
 
@@ -142,6 +179,7 @@ App.DB = (function () {
     }
     if (!Array.isArray(s.depts)) s.depts = [];
     if (s.template === OLD_TEMPLATE) s.template = DEFAULT_TEMPLATE;
+    if (!Array.isArray(s.ledger.cats)) s.ledger.cats = d.ledger.cats;
     // 새로 생긴 기준값은 뒤에 붙인다
     d.consts.forEach(c => { if (!s.consts.some(x => x.key === c.key)) s.consts.push(c); });
     cache.settings = s;
@@ -189,6 +227,13 @@ App.DB = (function () {
   function payrolls() { return load("payrolls", []); }
   function savePayrolls() { return save("payrolls", cache.payrolls); }
 
+  // ───── 장부 ─────
+  function txns() { return load("txns", []); }
+  function saveTxns() { return save("txns", cache.txns); }
+  function setTxns(list) { cache.txns = list; return saveTxns(); }
+  function recurring() { return load("recurring", []); }
+  function saveRecurring() { return save("recurring", cache.recurring); }
+
   // 급여 계산 화면에서 사람마다 손으로 넣은 값 (기간별)
   function adjust() { return load("adjust", {}); }
   function saveAdjust() { return save("adjust", cache.adjust); }
@@ -234,7 +279,7 @@ App.DB = (function () {
   }
 
   // ───── 백업 / 복원 / 지우기 ─────
-  const KEYS = ["settings", "workers", "records", "payrolls", "adjust"];
+  const KEYS = ["settings", "workers", "records", "payrolls", "adjust", "txns", "recurring"];
   function exportAll() {
     const out = { app: "daily-payroll", version: window.APP_VERSION, date: new Date().toISOString() };
     KEYS.forEach(k => out[k] = store.get(k, null));
@@ -277,6 +322,7 @@ App.DB = (function () {
     workers, saveWorkers, worker, workerByName, addWorker,
     records, saveRecords, recordsBetween, addRecord, removeRecords, cleanRecord, isEmptyRecord,
     payrolls, savePayrolls, adjust, saveAdjust,
+    txns, saveTxns, setTxns, recurring, saveRecurring,
     typeName, payTypeName, field, fieldsOn, constVal, sites,
     depts, dept, deptLabel, deptFind, addDept, inDept,
     exportAll, importAll, clearAll, addSample

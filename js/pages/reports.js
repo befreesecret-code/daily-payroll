@@ -100,7 +100,7 @@
         if (miss) App.toast("계좌번호가 없는 사람이 " + miss + "명 있어요. 설정 → 근로자 항목에서 '은행', '계좌번호'를 켜고 적어 주세요.", 5000);
       }
       else if (e.target.closest("[data-print]")) App.print('<div class="print-doc"><h2>' + esc(pr.title) + "</h2><p>" + esc(DB.settings().company.name) + " · " + pr.from + " ~ " + pr.to + " · 급여 주는 날 " + esc(pr.payDate) + (st.dept ? " · " + esc(st.dept === "-" ? "부서 없는 사람" : DB.deptLabel(st.dept)) : "") + "</p>" + App.Payroll.ledgerHtml(L) + (hasDept ? "<h3>부서별 합계</h3>" + App.Payroll.deptSummaryHtml(rows) : "") + "</div>");
-      else if (e.target.closest("[data-del]")) App.ask("'" + pr.title + "' 급여대장을 지울까요?\n(근무 기록은 지워지지 않아요)", "지우기", true).then(ok => { if (ok) { const a = DB.payrolls(); a.splice(a.indexOf(pr), 1); DB.savePayrolls(); draw(); } });
+      else if (e.target.closest("[data-del]")) App.ask("'" + pr.title + "' 급여대장을 지울까요?\n(근무 기록은 지워지지 않아요)", "지우기", true).then(ok => { if (ok) { const a = DB.payrolls(); a.splice(a.indexOf(pr), 1); DB.savePayrolls(); App.Ledger.syncPayroll(); draw(); } });
     };
     draw();
   }

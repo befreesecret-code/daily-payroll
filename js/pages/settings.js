@@ -140,6 +140,84 @@
     draw();
   }
 
+  // ───── 장부 ─────
+  function ledgerTab(el) {
+    const S = DB.settings(), G = S.ledger;
+    const RATES = [[0.15, "소매업, 음식점 (15%)"], [0.2, "제조업, 농·임·어업 (20%)"], [0.25, "숙박업 (25%)"], [0.3, "건설업, 운수업, 정보통신업, 그 밖의 서비스업 (30%)"], [0.4, "전문 서비스, 임대업, 금융 관련 (40%)"]];
+    function editCat(c) {
+      const isNew = !c;
+      c = c || { id: App.uid("c_"), name: "", kind: "out", acct: "기타비용", on: true, custom: true };
+      const body = '<div class="form"><label class="row"><span>항목 이름</span><input data-n value="' + esc(c.name) + '" placeholder="예: 포장 용기"></label>' +
+        '<label class="row"><span>구분</span><select data-k' + (isNew ? "" : " disabled") + '><option value="out"' + (c.kind === "out" ? " selected" : "") + '>나간 돈</option><option value="in"' + (c.kind === "in" ? " selected" : "") + ">들어온 돈</option></select></label>" +
+        '<label class="row"><span>세무사에게 보낼 때 이름</span><input data-a value="' + esc(c.acct || "") + '"><small class="muted">국세청 간편장부의 계정과목 이름이에요. 모르면 그대로 두세요.</small></label>' +
+        '<label class="row check"><input type="checkbox" data-nv ' + (c.novat ? "checked" : "") + '> <span>부가세와 상관없는 항목 (인건비, 보험료, 세금, 이자 등)</span></label>' +
+        '<label class="row check"><input type="checkbox" data-as ' + (c.asset ? "checked" : "") + '> <span>오래 쓰는 물건을 산 돈 (장비·비품)</span></label>' +
+        '<label class="row check"><input type="checkbox" data-ps ' + (c.personal ? "checked" : "") + "> <span>사업과 상관없는 개인 돈 (남은 돈 계산에서 빼요)</span></label></div>";
+      App.modal({ title: isNew ? "항목 새로 만들기" : "항목 고치기", body, buttons: [{ label: "취소" }, { label: "저장", primary: true, onClick(m) {
+        const g = q => m.body.querySelector(q), name = g("[data-n]").value.trim();
+        if (!name) { App.toast("항목 이름을 적어 주세요."); return; }
+        const kind = isNew ? g("[data-k]").value : c.kind;
+        if (G.cats.some(x => x !== c && x.kind === kind && x.name === name)) { App.toast("같은 이름의 항목이 이미 있어요."); return; }
+        Object.assign(c, { name, kind, acct: g("[data-a]").value.trim(), novat: g("[data-nv]").checked, asset: g("[data-as]").checked, personal: g("[data-ps]").checked });
+        if (isNew) G.cats.push(c);
+        m.close(); saved(); draw();
+      } }] });
+    }
+    function draw() {
+      const used = {}; DB.txns().forEach(t => used[t.cat] = (used[t.cat] || 0) + 1);
+      const catTbl = kind => '<div class="table-wrap"><table class="tbl"><thead><tr><th>쓰기</th><th>항목</th><th>세무사에게 보낼 때 이름</th><th>적은 횟수</th><th>순서</th><th></th></tr></thead><tbody>' +
+        G.cats.map((c, i) => c.kind !== kind ? "" : '<tr data-i="' + i + '" class="' + (c.on === false ? "dim" : "") + '"><td><input type="checkbox" data-on ' + (c.on !== false ? "checked" : "") + "></td><td><b>" + esc(c.name) + "</b>" + (c.personal ? ' <span class="tag">개인 돈</span>' : "") + (c.asset ? ' <span class="tag">장비</span>' : "") + (c.custom ? ' <span class="tag blue">내가 만든 항목</span>' : "") + "</td><td>" + esc(c.acct || "") + "</td><td class='r'>" + (used[c.id] || 0) + '</td><td class="nowrap"><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button></td><td><button class="btn small" data-edit>고치기</button>' + (c.custom ? ' <button class="btn small danger" data-del>지우기</button>' : "") + "</td></tr>").join("") + "</tbody></table></div>";
+      el.innerHTML = '<div class="card"><h2>장부 기본 설정</h2><div class="form">' +
+        '<label class="row"><span>사업 종류 (부가세)</span><select data-k="taxType"><option value="general"' + (G.taxType === "general" ? " selected" : "") + '>일반과세자</option><option value="simple"' + (G.taxType === "simple" ? " selected" : "") + '>간이과세자</option><option value="free"' + (G.taxType === "free" ? " selected" : "") + '>면세사업자</option></select><small class="muted">사업자등록증에 적혀 있어요. 부가세 어림 계산에 써요.</small></label>' +
+        (G.taxType === "simple" ? '<label class="row"><span>간이과세자 업종</span><select data-k="simpleRate">' + RATES.map(r => '<option value="' + r[0] + '"' + (Number(G.simpleRate) === r[0] ? " selected" : "") + ">" + r[1] + "</option>").join("") + "</select></label>" : "") +
+        '<label class="row"><span>한 달 매출 목표</span><input class="num" data-k="goal" value="' + (G.goal ? App.num(G.goal) : "") + '" placeholder="비워 두면 안 보여요"></label>' +
+        '<label class="row"><span>결제 방법</span><input data-k="methods" value="' + esc(G.methods.join(", ")) + '"><small class="muted">쉼표로 나눠 적어요.</small></label>' +
+        '<label class="row"><span>매출 마감에 나오는 칸</span><input data-k="salesMethods" value="' + esc(G.salesMethods.join(", ")) + '"><small class="muted">하루 매출을 결제 방법별로 적는 칸이에요. 위 "결제 방법"에 있는 것 중에서 골라 적어요.</small></label>' +
+        '<label class="row check"><input type="checkbox" data-k="autoPayroll" ' + (G.autoPayroll ? "checked" : "") + '> <span>급여대장을 저장하면 장부에 "인건비"로 저절로 적기</span></label></div></div>' +
+        '<div class="card"><h2>들어온 돈 항목</h2>' + catTbl("in") + "<h2 style='margin-top:18px'>나간 돈 항목</h2>" + catTbl("out") +
+        '<div class="toolbar"><button class="btn primary" data-add>+ 항목 새로 만들기</button><span class="grow"></span><button class="btn danger" data-reset>처음 항목으로 되돌리기</button></div>' +
+        '<p class="muted small">안 쓰는 항목은 "쓰기"를 꺼 두면 고르는 목록에서 사라져요. 이미 적은 기록은 그대로 남아요.</p></div>' +
+        '<div class="card"><h2>거래처</h2><p class="muted small">자주 거래하는 곳을 적어 두면 장부를 적을 때 골라 넣을 수 있어요. 장부에 적은 거래처는 여기 없어도 저절로 목록에 나와요.</p>' +
+        '<table class="tbl form-tbl"><thead><tr><th>거래처 이름</th><th>사업자등록번호</th><th>메모</th><th></th></tr></thead><tbody>' +
+        (G.parties || []).map((p, i) => '<tr data-p="' + i + '"><td><input data-pk="name" value="' + esc(p.name) + '"></td><td><input data-pk="bizNo" value="' + esc(p.bizNo || "") + '" placeholder="000-00-00000"></td><td><input data-pk="memo" value="' + esc(p.memo || "") + '"></td><td><button class="btn small danger" data-pdel>지우기</button></td></tr>').join("") +
+        '</tbody></table><div class="toolbar"><button class="btn" data-padd>+ 거래처 추가</button></div></div>';
+    }
+    el.onchange = e => {
+      const t = e.target, k = t.getAttribute("data-k");
+      if (k === "taxType") { G.taxType = t.value; saved(); draw(); return; }
+      if (k === "simpleRate") G.simpleRate = Number(t.value);
+      else if (k === "goal") G.goal = App.toNum(t.value) || 0;
+      else if (k === "methods" || k === "salesMethods") { const a = t.value.split(",").map(x => x.trim()).filter(Boolean); if (!a.length) { App.toast("하나 이상 적어 주세요."); draw(); return; } G[k] = a; }
+      else if (k === "autoPayroll") { G.autoPayroll = t.checked; DB.saveSettings(); App.Ledger.syncPayroll(); }
+      else if (t.matches("[data-on]")) { G.cats[+t.closest("tr").getAttribute("data-i")].on = t.checked; saved(); draw(); return; }
+      else if (t.getAttribute("data-pk")) { const p = G.parties[+t.closest("tr").getAttribute("data-p")]; p[t.getAttribute("data-pk")] = t.value.trim(); }
+      else return;
+      saved();
+    };
+    el.onclick = e => {
+      const tr = e.target.closest("tr[data-i]"), i = tr ? +tr.getAttribute("data-i") : -1;
+      if (e.target.closest("[data-add]")) editCat(null);
+      else if (e.target.closest("[data-edit]")) editCat(G.cats[i]);
+      else if (e.target.closest("[data-up]") || e.target.closest("[data-down]")) {
+        const d = e.target.closest("[data-up]") ? -1 : 1; let j = i + d;
+        while (j >= 0 && j < G.cats.length && G.cats[j].kind !== G.cats[i].kind) j += d;
+        if (j >= 0 && j < G.cats.length) { const x = G.cats[i]; G.cats[i] = G.cats[j]; G.cats[j] = x; DB.saveSettings(); draw(); }
+      }
+      else if (e.target.closest("[data-del]")) {
+        const c = G.cats[i], n = DB.txns().filter(t => t.cat === c.id).length;
+        App.ask("'" + c.name + "' 항목을 지울까요?" + (n ? "\n이 항목으로 적은 기록 " + n + "건은 '기타'로 바뀌어요." : ""), "지우기", true).then(ok => {
+          if (!ok) return;
+          DB.txns().forEach(t => { if (t.cat === c.id) t.cat = App.Ledger.fallbackCat(t.kind); }); DB.saveTxns();
+          G.cats.splice(G.cats.indexOf(c), 1); saved(); draw();
+        });
+      }
+      else if (e.target.closest("[data-reset]")) App.ask("항목을 처음 상태로 되돌릴까요?\n내가 만든 항목은 사라지고, 그 항목으로 적은 기록은 '기타'로 보여요.", "되돌리기", true).then(ok => { if (ok) { G.cats = DB.defaults().ledger.cats; saved(); draw(); } });
+      else if (e.target.closest("[data-padd]")) { (G.parties || (G.parties = [])).push({ name: "", bizNo: "", memo: "" }); DB.saveSettings(); draw(); const r = el.querySelectorAll("tr[data-p]"); r[r.length - 1].querySelector("input").focus(); }
+      else if (e.target.closest("[data-pdel]")) { G.parties.splice(+e.target.closest("tr").getAttribute("data-p"), 1); saved(); draw(); }
+    };
+    draw();
+  }
+
   // ───── 근무 기록 ─────
   function workTab(el) {
     const S = DB.settings(), W = S.work;
@@ -329,16 +407,16 @@
     let size = 0; App.store.keys().forEach(k => { size += (JSON.stringify(App.store.get(k, "")) || "").length; });
     el.innerHTML = '<div class="card"><h2>프로그램 정보</h2><p>버전: <b>' + esc(window.APP_VERSION) + "</b></p>" +
       '<p class="muted small">지금은 시험 단계라서, 적은 내용이 <b>이 컴퓨터의 이 인터넷 창(브라우저) 안에만</b> 저장돼요. 다른 컴퓨터나 다른 브라우저에서는 보이지 않아요. 인터넷 사용 기록을 지우면 함께 지워질 수 있으니, 아래 "백업 파일 내려받기"를 가끔 눌러 두세요.</p>' +
-      "<p class='muted small'>지금 저장된 양: 근로자 " + DB.workers().length + "명 · 근무 기록 " + DB.records().length + "개 · 급여대장 " + DB.payrolls().length + "개 · 약 " + App.num(size / 1024) + "KB (5,000KB까지 쓸 수 있어요)</p></div>" +
+      "<p class='muted small'>지금 저장된 양: 장부 " + DB.txns().length + "건 · 근로자 " + DB.workers().length + "명 · 근무 기록 " + DB.records().length + "개 · 급여대장 " + DB.payrolls().length + "개 · 약 " + App.num(size / 1024) + "KB (5,000KB까지 쓸 수 있어요)</p></div>" +
       '<div class="card"><h2>백업과 되살리기</h2><div class="toolbar"><button class="btn primary" data-backup>백업 파일 내려받기</button><label class="btn">백업 파일로 되살리기<input type="file" accept=".json" data-restore hidden></label></div>' +
-      '<p class="muted small">백업 파일 하나에 설정, 근로자, 근무 기록, 급여대장이 모두 들어 있어요. 다른 컴퓨터로 옮길 때도 이 파일을 쓰면 돼요.</p></div>' +
-      '<div class="card"><h2>연습용 자료</h2><div class="toolbar"><button class="btn" data-sample>연습용 자료 넣기</button></div><p class="muted small">가짜 근로자 4명과 이번 달 근무 기록을 넣어서 바로 써 볼 수 있어요.</p></div>' +
-      '<div class="card"><h2>모두 지우기</h2><div class="toolbar"><button class="btn danger" data-clear="data">근로자·근무 기록·급여대장 지우기</button><button class="btn danger" data-clear="all">설정까지 모두 지우고 처음으로</button></div><p class="muted small">지우면 되돌릴 수 없어요. 먼저 백업 파일을 내려받아 두세요.</p></div>';
+      '<p class="muted small">백업 파일 하나에 설정, 장부, 근로자, 근무 기록, 급여대장이 모두 들어 있어요. 다른 컴퓨터로 옮길 때도 이 파일을 쓰면 돼요.</p></div>' +
+      '<div class="card"><h2>연습용 자료</h2><div class="toolbar"><button class="btn" data-sample>연습용 자료 넣기</button></div><p class="muted small">가짜 근로자 4명, 이번 달 근무 기록, 이번 달 가게 장부를 넣어서 바로 써 볼 수 있어요.</p></div>' +
+      '<div class="card"><h2>모두 지우기</h2><div class="toolbar"><button class="btn danger" data-clear="data">장부·근로자·근무 기록·급여대장 지우기</button><button class="btn danger" data-clear="all">설정까지 모두 지우고 처음으로</button></div><p class="muted small">지우면 되돌릴 수 없어요. 먼저 백업 파일을 내려받아 두세요.</p></div>';
     el.onclick = e => {
       if (e.target.closest("[data-backup]")) App.download("급여관리_백업_" + App.today() + ".json", JSON.stringify(DB.exportAll()), "application/json");
-      else if (e.target.closest("[data-sample]")) { DB.addSample(); App.toast("연습용 자료를 넣었어요."); App.refresh(); }
+      else if (e.target.closest("[data-sample]")) { DB.addSample(); App.Ledger.addSample(); App.toast("연습용 자료를 넣었어요."); App.refresh(); }
       else { const c = e.target.closest("[data-clear]"); if (c) { const all = c.getAttribute("data-clear") === "all";
-        App.ask(all ? "설정까지 모두 지우고 처음 상태로 돌아갈까요?\n되돌릴 수 없어요." : "근로자, 근무 기록, 급여대장을 모두 지울까요?\n(설정은 남아요) 되돌릴 수 없어요.", "모두 지우기", true).then(ok => { if (ok) { DB.clearAll(!all); App.toast("지웠어요."); if (App.drawMenu) App.drawMenu(); App.refresh(); } }); } }
+        App.ask(all ? "설정까지 모두 지우고 처음 상태로 돌아갈까요?\n되돌릴 수 없어요." : "장부, 근로자, 근무 기록, 급여대장을 모두 지울까요?\n(설정은 남아요) 되돌릴 수 없어요.", "모두 지우기", true).then(ok => { if (ok) { DB.clearAll(!all); App.toast("지웠어요."); if (App.drawMenu) App.drawMenu(); App.refresh(); } }); } }
     };
     el.onchange = e => {
       if (!e.target.matches("[data-restore]")) return;
@@ -357,6 +435,7 @@
       const wrap = f => box => { const d = document.createElement("div"); box.appendChild(d); f(d); };
       App.tabs(el, "settings", [
         { id: "company", name: "회사 정보", render: wrap(companyTab) },
+        { id: "ledger", name: "장부", render: wrap(ledgerTab) },
         { id: "fields", name: "근로자 항목", render: wrap(fieldsTab) },
         { id: "depts", name: "부서", render: wrap(deptsTab) },
         { id: "work", name: "근무 기록", render: wrap(workTab) },

@@ -206,6 +206,23 @@ window.App = (function () {
     setTimeout(() => window.print(), 100);
   }
 
+  // ───── 그림표 위에 마우스를 올리면 뜨는 작은 설명 (data-tip="..." 을 가진 것) ─────
+  (function () {
+    let tip = null;
+    function hide() { if (tip) tip.style.display = "none"; }
+    document.addEventListener("mousemove", e => {
+      const t = e.target.closest ? e.target.closest("[data-tip]") : null;
+      if (!t) { hide(); return; }
+      if (!tip) { tip = document.createElement("div"); tip.className = "tip"; document.body.appendChild(tip); }
+      tip.textContent = t.getAttribute("data-tip");
+      tip.style.display = "block";
+      const w = tip.offsetWidth, h = tip.offsetHeight;
+      tip.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, e.clientX + 12)) + "px";
+      tip.style.top = (e.clientY + 16 + h > window.innerHeight ? e.clientY - h - 8 : e.clientY + 16) + "px";
+    });
+    document.addEventListener("scroll", hide, true);
+  })();
+
   // 지금 화면 다시 그리기
   function refresh() { window.dispatchEvent(new Event("hashchange")); }
 

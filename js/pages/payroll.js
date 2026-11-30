@@ -137,7 +137,7 @@
             }))
           };
           const same = DB.payrolls().filter(x => x.from === p.from && x.to === p.to);
-          const go = () => { DB.payrolls().push(pr); DB.savePayrolls(); m.close(); App.toast("급여대장에 저장했어요."); onDone(pr); };
+          const go = () => { DB.payrolls().push(pr); DB.savePayrolls(); const led = App.Ledger.syncPayroll(); m.close(); App.toast(led ? "급여대장에 저장하고, 장부에 인건비로 적었어요." : "급여대장에 저장했어요.", 3500); onDone(pr); };
           if (same.length) App.ask("같은 기간의 급여대장이 이미 " + same.length + "개 있어요.\n하나 더 저장할까요?", "하나 더 저장").then(ok => ok && go()); else go();
         }
       }]

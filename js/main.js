@@ -34,7 +34,7 @@
     function show() {
       const p = current();
       title.textContent = p.name;
-      document.title = p.name + " · 일용직 급여관리";
+      document.title = p.name + " · 가게 장부·급여";
       mark();
       // 화면마다 새 상자를 써서, 앞 화면의 동작이 남지 않게 한다
       content.innerHTML = "";

@@ -1,6 +1,8 @@
 # 작업 안내 (Claude, Codex 등 모든 AI 공통)
 
-이 저장소는 **개발을 모르는 사용자**의 일용직 급여관리 웹 프로그램이다.
+이 저장소는 **개발을 모르는 사용자**의 웹 프로그램 "가게 장부·급여"다.
+자영업자(가게 사장님)를 위한 **가게 돈 장부 + 급여 관리**가 기본 생각이다. (처음에는 일용직 급여관리로 시작했다)
+"회계"는 작게 잡는다: 매출·지출 적기, 남은 돈 보기, 세무사에게 넘길 자료까지. 세금 신고 대행, 복식부기(차변·대변)는 하지 않는다.
 지금은 테스트 → 수정을 반복하는 단계이고, 나중에 판매용 웹사이트로 바꿀 예정이다.
 기능은 사용자가 하나씩 요청하면 그때 추가한다. 미리 넘겨짚어 만들지 않는다.
 
@@ -34,16 +36,19 @@ js/data.js             App.DB: 설정 기본값(근로자 항목·세율·계산
 js/formula.js          App.Formula: 계산식 풀이기 (eval 을 쓰지 않는다)
 js/calc.js             App.Calc: 급여 계산 (기본급 → 지급 항목 → 공제 항목)
 js/xlsx-lite.js        App.Xlsx: 엑셀(.xlsx) 읽기·만들기, 붙여넣은 글자 읽기 (바깥 프로그램 없이 직접 만든 것)
+js/ledger.js           App.Ledger: 장부 계산 (합계, 부가세 어림, 급여→인건비 연결, 항목 알아맞히기, 매달 되풀이)
+js/pages/ledger.js     가게 돈 장부 (한눈에 보기, 적기·목록, 여러 줄 적기, 엑셀 올리기, 달력, 받을 돈·줄 돈, 매달 나가는 돈, 보고서)
 js/pages/home.js       홈 (요약, 알림, 바로 하기)
 js/pages/workers.js    근로자 관리 (빠른 등록, 엑셀 등록)
 js/pages/attendance.js 근무 기록 (출역표, 달력, 전표 입력, 엑셀 올리기, 기록 목록)
 js/pages/payroll.js    급여 계산 (기간 선택, 사람별 고치기, 확정 저장)
 js/pages/reports.js    명세서·출력 (급여대장, 급여명세서, 양식 편집, 신고 자료, 집계)
-js/pages/settings.js   설정 (회사, 근로자 항목, 근무 기록, 세율, 계산 방법, 기능 켜고 끄기, 자료 관리)
+js/pages/settings.js   설정 (회사, 장부, 근로자 항목, 부서, 근무 기록, 세율, 계산 방법, 기능 켜고 끄기, 자료 관리)
 js/update.js           새 버전 자동 감지
 js/main.js             메뉴 만들기, 화면 전환 (#home, #workers ...)
 css/app.css            모양
-docs/조사결과.md        다른 프로그램 기능·후기·세법 조사 정리
+docs/조사결과.md        급여: 다른 프로그램 기능·후기·세법 조사 정리
+docs/조사결과-장부.md   장부: 다른 프로그램 기능·후기·장부 규칙 조사, 수익 모델 생각
 ```
 
 ## 자료 모양
@@ -52,6 +57,11 @@ docs/조사결과.md        다른 프로그램 기능·후기·세법 조사 �
 - 부서: 설정의 `depts: [{ id, code(부서코드), name }]`. 화면에는 `DB.deptLabel(id)` = "코드 이름". 부서로 거를 때는 `DB.inDept(근로자, 부서id)` (""=모두, "-"=부서 없음)
 - 근무 기록: `{ id, date("YYYY-MM-DD"), wid, days?, hours?, rate?(그날 단가), site?, memo?, slip?(전표 번호) }`
 - 급여대장: `{ id, title, from, to, payDate, rows:[{ worker(복사본), basic, lines, payTotal, dedTotal, net, paid }] }` — 저장할 때의 금액을 그대로 보관한다.
+- 장부 거래: `{ id, date, kind(in/out), cat(항목 id), amount, method, party, proof, vat, pending, due, dept, memo, src, slip }`
+  - `src`: 저절로 만든 기록의 출처. `payroll:<급여대장id>:<부서id>`(급여→인건비, 읽기 전용), `rec:<id>:<달>`(매달 나가는 돈), `close`(매출 마감)
+  - 항목은 설정의 `ledger.cats: [{ id, name, kind, acct(간편장부 계정과목), novat, asset, personal, on }]`. `personal` 은 남은 돈 계산에서 뺀다.
+  - 화면에는 회계 용어 대신 "들어온 돈 / 나간 돈 / 남은 돈"을 쓴다.
+- 그림표는 `css/app.css` 의 `--s1`(들어온 돈, 파랑) `--s2`(나간 돈, 주황)만 쓴다. 숫자 표가 항상 같이 있어야 한다.
 - 계산식에서 쓰는 이름은 설정의 세율·기준값(`consts`) 이름, 계산 항목 이름, 그리고 `App.Calc.varList()` 에 있는 것들이다.
 
 ## 새 화면 추가 방법
