@@ -117,7 +117,7 @@ window.App = (function () {
     wrap.className = "modal-wrap";
     wrap.innerHTML =
       '<div class="modal ' + (opt.wide ? "wide" : "") + '">' +
-        '<div class="modal-head"><h3>' + esc(opt.title || "") + '</h3><button class="modal-x" aria-label="닫기">✕</button></div>' +
+        '<div class="modal-head"><h3>' + esc(opt.title || "") + '</h3><button class="modal-x" aria-label="닫기"><i data-ic=x></i></button></div>' +
         '<div class="modal-body"></div><div class="modal-foot"></div>' +
       "</div>";
     const body = wrap.querySelector(".modal-body");

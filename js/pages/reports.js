@@ -149,17 +149,17 @@
         '<select data-size title="글자 크기"><option value="">크기</option><option value="1">아주 작게</option><option value="2">작게</option><option value="3">보통</option><option value="4">조금 크게</option><option value="5">크게</option><option value="6">아주 크게</option></select>' +
         '<label class="color" title="글자 색">색<input type="color" data-color value="#d32f2f"></label>' +
         '<span class="sep"></span>' +
-        '<button data-cmd="justifyLeft" title="왼쪽">⬅</button><button data-cmd="justifyCenter" title="가운데">⬌</button><button data-cmd="justifyRight" title="오른쪽">➡</button>' +
+        '<button data-cmd="justifyLeft" title="왼쪽 맞춤"><i data-ic=alignl></i></button><button data-cmd="justifyCenter" title="가운데 맞춤"><i data-ic=alignc></i></button><button data-cmd="justifyRight" title="오른쪽 맞춤"><i data-ic=alignr></i></button>' +
         '<span class="sep"></span>' +
         '<button data-block="h1">큰 제목</button><button data-block="h3">작은 제목</button><button data-block="p">보통 글</button>' +
         '<span class="sep"></span>' +
         '<button data-table>표 넣기</button><button data-row="add">줄 추가</button><button data-row="del">줄 삭제</button><button data-col="add">칸 추가</button><button data-col="del">칸 삭제</button><button data-hr>가로줄</button>' +
         '<span class="sep"></span>' +
         '<select data-ins><option value="">＋ 정보 넣기</option>' + Object.keys(names).map(g => '<optgroup label="' + g + '">' + names[g].map(n => "<option>" + esc(n) + "</option>").join("") + "</optgroup>").join("") + "</select>" +
-        '<span class="sep"></span><button data-cmd="undo" title="되돌리기">↩</button><button data-cmd="redo" title="다시 하기">↪</button>' +
+        '<span class="sep"></span><button data-cmd="undo" title="되돌리기"><i data-ic=undo></i></button><button data-cmd="redo" title="다시 하기"><i data-ic=redo></i></button>' +
       "</div>" +
-      '<div class="slip-layout two-papers"><div><p class="muted small">✏️ 여기를 눌러 워드처럼 고쳐요. <b>{{이름}}</b> 처럼 생긴 글자는 명세서를 뽑을 때 진짜 내용으로 바뀌어요.</p><div class="slip-paper"><div class="slip" contenteditable="true" data-ed></div></div></div>' +
-      '<div><p class="muted small">👀 미리보기 (연습용 자료로 채운 모습)</p><div class="slip-paper"><div class="slip" data-pv></div></div></div></div>' +
+      '<div class="slip-layout two-papers"><div><p class="muted small">여기를 눌러 워드처럼 고쳐요. <b>{{이름}}</b> 처럼 생긴 글자는 명세서를 뽑을 때 진짜 내용으로 바뀌어요.</p><div class="slip-paper"><div class="slip" contenteditable="true" data-ed></div></div></div>' +
+      '<div><p class="muted small">미리보기 (연습용 자료로 채운 모습)</p><div class="slip-paper"><div class="slip" data-pv></div></div></div></div>' +
       '<div class="toolbar"><button class="btn danger" data-reset>처음 양식으로 되돌리기</button><span class="grow"></span><span class="muted small" data-state></span><button class="btn primary" data-save>양식 저장</button></div>';
     const ed = el.querySelector("[data-ed]"), pv = el.querySelector("[data-pv]"), state = el.querySelector("[data-state]");
     ed.innerHTML = S.template;
@@ -222,7 +222,7 @@
     }
     function draw() {
       const d = data(), next = App.addMonths(st.ym, 1), nm = +next.slice(5);
-      el.innerHTML = '<div class="toolbar"><div class="month-nav"><button class="btn icon" data-m="-1">◀</button><b>' + App.monthLabel(st.ym) + '</b><button class="btn icon" data-m="1">▶</button></div><span class="grow"></span><button class="btn" data-xlsx>엑셀로 내려받기</button></div>' +
+      el.innerHTML = '<div class="toolbar"><div class="month-nav"><button class="btn icon" data-m="-1"><i data-ic=left></i></button><b>' + App.monthLabel(st.ym) + '</b><button class="btn icon" data-m="1"><i data-ic=right></i></button></div><span class="grow"></span><button class="btn" data-xlsx>엑셀로 내려받기</button></div>' +
         '<div class="info-box"><b>' + App.monthLabel(st.ym) + " 일한 것, 언제까지 신고하나요?</b><ul>" +
         "<li><b>" + nm + "월 15일까지</b> — 근로내용확인신고 (근로복지공단 고용·산재보험 토탈서비스)</li>" +
         "<li><b>" + nm + "월 말일까지</b> — 일용근로소득 지급명세서 (국세청 홈택스). 급여를 준 달의 다음 달 말일이에요. 세금이 0원이어도 내야 해요.</li>" +
@@ -270,7 +270,7 @@
       const yk = DB.depts().map(d => d.id).concat(["-"]).filter(k => yd[k]);
       const months = Array.from({ length: 12 }, (_, i) => "<th>" + (i + 1) + "월</th>").join("");
       const sumRow = (label, list) => { const a = Array(12).fill(0); let t = 0; list.forEach(r => { r.a.forEach((v, i) => a[i] += v); t += r.t; }); return "<tfoot><tr><td" + (label[1] ? ' colspan="2"' : "") + ">" + label[0] + "</td>" + a.map(v => "<td class='r'>" + (v ? App.num(v) : "") + "</td>").join("") + "<td class='r'>" + App.num(t) + "</td></tr></tfoot>"; };
-      el.innerHTML = '<div class="toolbar"><div class="month-nav"><button class="btn icon" data-m="-1">◀</button><b>' + App.monthLabel(ym) + '</b><button class="btn icon" data-m="1">▶</button></div><span class="grow"></span><button class="btn" data-xlsx>엑셀로 내려받기</button></div>' +
+      el.innerHTML = '<div class="toolbar"><div class="month-nav"><button class="btn icon" data-m="-1"><i data-ic=left></i></button><b>' + App.monthLabel(ym) + '</b><button class="btn icon" data-m="1"><i data-ic=right></i></button></div><span class="grow"></span><button class="btn" data-xlsx>엑셀로 내려받기</button></div>' +
         (hasDept ? "<h3>부서별 (" + App.monthLabel(ym) + ")</h3>" +
           (mk.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>부서코드</th><th>부서 이름</th><th>사람 수</th><th>일한 날(사람×날)</th><th>일수 합</th><th>시간 합</th><th>금액(기본급)</th></tr></thead><tbody>' +
             mk.map(k => { const x = md[k]; return "<tr><td>" + esc(x.code) + "</td><td>" + esc(x.name) + "</td><td class='r'>" + Object.keys(x.people).length + "명</td><td class='r'>" + Object.keys(x.days).length + "</td><td class='r'>" + App.dec(x.sumDays) + "</td><td class='r'>" + App.dec(x.hours) + "</td><td class='r'>" + App.num(x.amt) + "</td></tr>"; }).join("") +

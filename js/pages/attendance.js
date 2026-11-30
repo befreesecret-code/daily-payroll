@@ -42,7 +42,7 @@
   }
   function siteList(id) { return '<datalist id="' + id + '">' + DB.sites().map(s => '<option value="' + esc(s) + '">').join("") + "</datalist>"; }
   function monthNav() {
-    return '<div class="month-nav"><button class="btn icon" data-m="-1">◀</button><b>' + App.monthLabel(st.ym) + '</b><button class="btn icon" data-m="1">▶</button><button class="btn small" data-m="0">이번 달</button></div>';
+    return '<div class="month-nav"><button class="btn icon" data-m="-1"><i data-ic=left></i></button><b>' + App.monthLabel(st.ym) + '</b><button class="btn icon" data-m="1"><i data-ic=right></i></button><button class="btn small" data-m="0">이번 달</button></div>';
   }
   function navClick(e, redraw) {
     const b = e.target.closest("[data-m]"); if (!b) return false;
@@ -66,9 +66,9 @@
           (F.rate ? '<td><input class="num w100" data-k="rate" inputmode="numeric" placeholder="' + App.num(w.rate) + '" value="' + (r.rate !== undefined ? r.rate : "") + '"></td>' : "") +
           (F.site ? '<td><input data-k="site" list="dd-sites" value="' + esc(r.site || "") + '"></td>' : "") +
           (F.memo ? '<td><input data-k="memo" value="' + esc(r.memo || "") + '"></td>' : "") +
-          '<td><button class="btn icon" data-del title="이 줄 지우기">✕</button></td></tr>').join("") +
+          '<td><button class="btn icon" data-del title="이 줄 지우기"><i data-ic=x></i></button></td></tr>').join("") +
         "</tbody></table></div>" + siteList("dd-sites") +
-        '<button class="btn small" data-add>+ 같은 날 한 줄 더 (다른 장소에서도 일한 경우)</button>';
+        '<button class="btn small" data-add><i data-ic=plus></i> 같은 날 한 줄 더 (다른 장소에서도 일한 경우)</button>';
     }
     function read() {
       body.querySelectorAll("tr[data-i]").forEach(tr => {
@@ -178,7 +178,7 @@
         '<div class="toolbar">' + monthNav() +
           '<div class="seg"><button data-mode="days" class="' + (st.mode === "days" ? "on" : "") + '">일수로 적기</button><button data-mode="hours" class="' + (st.mode === "hours" ? "on" : "") + '">시간으로 적기</button></div>' +
           '<span class="grow"></span>' +
-          '<button class="btn" data-detail>📝 선택한 칸 자세히</button>' +
+          '<button class="btn" data-detail><i data-ic=pencil></i> 선택한 칸 자세히</button>' +
           '<button class="btn" data-xlsx>엑셀로 내려받기</button>' +
         "</div>" +
         '<div class="toolbar"><span class="muted">한 번 눌러 넣기:</span><div class="seg">' +
@@ -327,14 +327,14 @@
           const days = rs.reduce((s, r) => s + (Number(r.days) || 0), 0), hours = rs.reduce((s, r) => s + (Number(r.hours) || 0), 0);
           const site = rs.map(r => r.site).filter(Boolean).join(", "), memo = rs.map(r => r.memo).filter(Boolean).join(" / ");
           inner = '<div class="cal-in"><label>일<input data-k="days" inputmode="decimal" value="' + (days ? App.dec(days) : "") + '"' + (rs.length > 1 ? " readonly" : "") + '></label><label>시간<input data-k="hours" inputmode="decimal" value="' + (hours ? App.dec(hours) : "") + '"' + (rs.length > 1 ? " readonly" : "") + "></label></div>" +
-            (site || memo ? '<div class="cal-note" title="' + esc(memo) + '">' + esc(site) + (memo ? " 📝" : "") + "</div>" : "");
+            (site || memo ? '<div class="cal-note" title="' + esc(memo) + '">' + esc(site) + (memo ? " <i data-ic=pencil></i>" : "") + "</div>" : "");
         } else {
           const people = {}; rs.forEach(r => people[r.wid] = 1);
           const names = Object.keys(people).map(id => (DB.worker(id) || {}).name || "?");
           const days = rs.reduce((s, r) => s + (Number(r.days) || 0), 0), hours = rs.reduce((s, r) => s + (Number(r.hours) || 0), 0);
           inner = names.length ? '<div class="cal-sum"><b>' + names.length + "명</b>" + (days ? " · " + App.dec(days) + "일" : "") + (hours ? " · " + App.dec(hours) + "시간" : "") + '</div><div class="cal-names">' + esc(names.slice(0, 4).join(", ")) + (names.length > 4 ? " 외 " + (names.length - 4) + "명" : "") + "</div>" : "";
         }
-        cells += '<div class="cal-cell' + (wd === 0 ? " sun" : wd === 6 ? " sat" : "") + (date === today ? " today" : "") + (rs.length ? " has" : "") + '" data-date="' + date + '"><div class="cal-d"><b>' + d + '</b><button class="btn icon mini" data-open title="자세히">✎</button></div>' + inner + "</div>";
+        cells += '<div class="cal-cell' + (wd === 0 ? " sun" : wd === 6 ? " sat" : "") + (date === today ? " today" : "") + (rs.length ? " has" : "") + '" data-date="' + date + '"><div class="cal-d"><b>' + d + '</b><button class="btn icon mini" data-open title="자세히"><i data-ic=pencil></i></button></div>' + inner + "</div>";
       }
       const order = []; for (let i = 0; i < 7; i++) order.push((ws + i) % 7);
       let sum = "";
@@ -345,7 +345,7 @@
       el.innerHTML = '<div class="toolbar">' + monthNav() + deptSelect() +
         '<select data-cw><option value="">모든 근로자 (날짜를 눌러 한꺼번에 입력)</option>' + DB.workers().filter(x => (x.active !== false && DB.inDept(x, st.dept)) || x.id === st.calWorker).map(x => '<option value="' + x.id + '"' + (x.id === st.calWorker ? " selected" : "") + ">" + esc(x.name) + " (달력에 바로 적기)</option>").join("") + "</select></div>" +
         '<div class="cal"><div class="cal-head">' + order.map(i => '<div class="' + (i === 0 ? "sun" : i === 6 ? "sat" : "") + '">' + App.DOW[i] + "</div>").join("") + '</div><div class="cal-body">' + cells + "</div></div>" + sum +
-        '<p class="muted small">' + (w ? "칸에 일수나 시간을 적으면 바로 저장돼요. 장소·메모는 ✎ 를 눌러 적어요." : "날짜를 누르면 그날 일한 사람들을 한꺼번에 적을 수 있어요. 위에서 사람을 고르면 달력에 바로 적을 수 있어요.") + "</p>";
+        '<p class="muted small">' + (w ? "칸에 일수나 시간을 적으면 바로 저장돼요. 장소·메모는 날짜 옆 연필 단추를 눌러 적어요." : "날짜를 누르면 그날 일한 사람들을 한꺼번에 적을 수 있어요. 위에서 사람을 고르면 달력에 바로 적을 수 있어요.") + "</p>";
     }
     el.onclick = e => {
       if (navClick(e, draw)) return;
@@ -393,10 +393,10 @@
           '<td class="r" data-amt>' + (a === null ? "" : App.num(a)) + "</td>" +
           (F.site ? '<td><input data-k="site" list="sl-sites" value="' + esc(l.site) + '" placeholder="' + esc(sl.site) + '"></td>' : "") +
           (F.memo ? '<td><input data-k="memo" value="' + esc(l.memo) + '"></td>' : "") +
-          '<td><button class="btn icon" data-del tabindex="-1">✕</button></td></tr>'; }).join("") +
+          '<td><button class="btn icon" data-del tabindex="-1"><i data-ic=x></i></button></td></tr>'; }).join("") +
         '</tbody><tfoot><tr><td colspan="3">합계</td><td class="r" data-s="days"></td><td class="r" data-s="hours"></td>' + (F.rate ? "<td></td>" : "") + '<td class="r" data-s="amt"></td><td colspan="3"></td></tr></tfoot></table></div>' +
         '<datalist id="sl-workers">' + DB.workers().filter(w => w.active !== false).map(w => '<option value="' + esc(w.name) + '">').join("") + "</datalist>" + siteList("sl-sites") +
-        '<div class="toolbar"><button class="btn" data-add>+ 줄 추가</button><span class="muted small">Enter: 다음 칸 · 마지막 칸에서 Enter: 새 줄 · F8: 저장. 이름은 몇 글자만 적어도 고를 수 있어요.</span></div>';
+        '<div class="toolbar"><button class="btn" data-add><i data-ic=plus></i> 줄 추가</button><span class="muted small">Enter: 다음 칸 · 마지막 칸에서 Enter: 새 줄 · F8: 저장. 이름은 몇 글자만 적어도 고를 수 있어요.</span></div>';
       sums();
     }
     function sums() {
@@ -570,7 +570,7 @@
       el.innerHTML = '<div class="toolbar">' + monthNav() + deptSelect() +
         '<select data-f="wid"><option value="">모든 근로자</option>' + DB.workers().filter(w => DB.inDept(w, st.dept) || w.id === f.wid).map(w => '<option value="' + w.id + '"' + (f.wid === w.id ? " selected" : "") + ">" + esc(w.name) + "</option>").join("") + "</select>" +
         '<select data-f="site"><option value="">모든 장소</option>' + DB.sites().map(s => "<option" + (f.site === s ? " selected" : "") + ">" + esc(s) + "</option>").join("") + "</select>" +
-        '<input data-f="q" placeholder="🔍 찾기" value="' + esc(f.q) + '" style="max-width:150px"><span class="grow"></span>' +
+        '<input data-f="q" placeholder="찾기" value="' + esc(f.q) + '" style="max-width:150px"><span class="grow"></span>' +
         '<button class="btn danger" data-delsel>고른 것 지우기</button><button class="btn" data-xlsx>엑셀로 내려받기</button></div>' +
         (list.length ? '<div class="table-wrap"><table class="tbl hover"><thead><tr><th><input type="checkbox" data-ckall></th><th>날짜</th><th>부서</th><th>이름</th><th>일수</th><th>시간</th><th>그날 단가</th><th>금액</th><th>근무 장소</th><th>메모</th><th>전표</th></tr></thead><tbody>' + html +
           "</tbody><tfoot><tr><td></td><td colspan='3'>합계 " + list.length + "건</td><td class='r'>" + App.dec(d) + "</td><td class='r'>" + App.dec(h) + "</td><td></td><td class='r'>" + App.num(a) + "</td><td colspan='3'></td></tr></tfoot></table></div><p class='muted small'>줄을 누르면 고칠 수 있어요. 금액은 일급·시급인 사람만 보여요.</p>"

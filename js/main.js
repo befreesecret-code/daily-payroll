@@ -6,7 +6,7 @@
     const sInput = $("menu-search"), sList = $("menu-search-list"), favList = $("fav-list");
     let cur = null;
 
-    const link = (it, cls) => '<a href="#' + it.id + '" class="' + (cls || "") + (cur && cur.id === it.id ? " on" : "") + '" data-id="' + it.id + '"><span class="mi">' + it.icon + "</span>" + esc(it.name) + "</a>";
+    const link = (it, cls) => '<a href="#' + it.id + '" class="' + (cls || "") + (cur && cur.id === it.id ? " on" : "") + '" data-id="' + it.id + '">' + App.icon(it.icon) + "" + esc(it.name) + "</a>";
 
     // ───── 맨 위 큰 메뉴 ─────
     function drawTop() {
@@ -21,19 +21,19 @@
       const st = Nav.state(), closed = st.closed || {}, favs = Nav.favs().map(Nav.find).filter(x => x && !Nav.hidden(x.id));
       const recent = (st.recent || []).map(Nav.find).filter(x => x && !Nav.hidden(x.id) && x.id !== cur.id).slice(0, 5);
       const m = cur.mod;
-      let h = '<div class="side-fav"><div class="side-h">★ 자주 쓰는 메뉴</div>' + (favs.length ? favs.map(f => link(f)).join("") : '<p class="side-hint">화면 제목 옆의 ☆ 를 누르면 여기에 모여요.</p>') + "</div>";
+      let h = '<div class="side-fav"><div class="side-h">자주 쓰는 메뉴</div>' + (favs.length ? favs.map(f => link(f)).join("") : '<p class="side-hint">화면 제목 옆의 별을 누르면 여기에 모여요.</p>') + "</div>";
       if (m.id !== "home") {
         h += m.groups.map(g => {
           const items = g.items.filter(it => !Nav.hidden(it.id));
           if (!items.length) return "";
           const key = m.id + ":" + g.name, shut = closed[key];
-          return '<div class="side-grp' + (shut ? " shut" : "") + '"><button class="side-h" data-grp="' + esc(key) + '"><span>' + esc(g.name) + "</span><i>" + (shut ? "▸" : "▾") + '</i></button><div class="side-items">' + items.map(it => link(it)).join("") + "</div></div>";
+          return '<div class="side-grp' + (shut ? " shut" : "") + '"><button class="side-h" data-grp="' + esc(key) + '"><span>' + esc(g.name) + "</span>" + App.icon(shut ? "right" : "down") + '</button><div class="side-items">' + items.map(it => link(it)).join("") + "</div></div>";
         }).join("");
       } else {
-        h += '<div class="side-grp"><div class="side-h"><span>모든 메뉴</span></div><div class="side-items">' + App.MENU.filter(x => x.id !== "home" && Nav.visible(x).length).map(x => '<a href="#' + Nav.lastOf(x) + '"><span class="mi">' + x.icon + "</span>" + esc(x.name) + "</a>").join("") + "</div></div>";
+        h += '<div class="side-grp"><div class="side-h"><span>모든 메뉴</span></div><div class="side-items">' + App.MENU.filter(x => x.id !== "home" && Nav.visible(x).length).map(x => '<a href="#' + Nav.lastOf(x) + '">' + App.icon(x.icon) + "" + esc(x.name) + "</a>").join("") + "</div></div>";
       }
       if (recent.length) h += '<div class="side-grp recent"><div class="side-h"><span>최근에 쓴 메뉴</span></div><div class="side-items">' + recent.map(r => link(r)).join("") + "</div></div>";
-      h += '<div class="side-foot"><button class="side-fold" id="side-fold">◀ 메뉴 접기</button><span>버전 ' + esc(window.APP_VERSION) + "</span></div>";
+      h += '<div class="side-foot"><button class="side-fold" id="side-fold"><i data-ic=sidebar></i> 메뉴 접기</button><span>버전 ' + esc(window.APP_VERSION) + "</span></div>";
       side.innerHTML = h;
     }
     function setCollapsed(v) {
@@ -54,7 +54,7 @@
     // ───── 즐겨찾기 ─────
     function drawStar() {
       const on = cur && Nav.favs().indexOf(cur.id) >= 0, b = $("fav-btn");
-      b.textContent = on ? "★" : "☆"; b.classList.toggle("on", !!on);
+      b.innerHTML = App.icon(on ? "starfill" : "star"); b.classList.toggle("on", !!on);
       b.style.display = cur && cur.id === "home" ? "none" : "";
     }
     $("fav-btn").addEventListener("click", () => {
@@ -66,7 +66,7 @@
     $("fav-menu-btn").addEventListener("click", e => {
       e.stopPropagation();
       const favs = Nav.favs().map(Nav.find).filter(Boolean);
-      favList.innerHTML = favs.length ? favs.map(f => '<a href="#' + f.id + '"><span class="mi">' + f.icon + "</span>" + esc(f.name) + "<small>" + esc(f.mod.name) + "</small></a>").join("") : '<p class="side-hint">아직 없어요. 화면 제목 옆의 ☆ 를 눌러 넣어 주세요.</p>';
+      favList.innerHTML = favs.length ? favs.map(f => '<a href="#' + f.id + '">' + App.icon(f.icon) + "" + esc(f.name) + "<small>" + esc(f.mod.name) + "</small></a>").join("") : '<p class="side-hint">아직 없어요. 화면 제목 옆의 별을 눌러 넣어 주세요.</p>';
       favList.classList.toggle("show");
     });
     document.addEventListener("click", e => { if (!e.target.closest(".favbox")) favList.classList.remove("show"); if (!e.target.closest(".msearch")) sList.classList.remove("show"); });
@@ -85,7 +85,7 @@
       }
       sList.classList.add("show");
     }
-    function rows() { return found.map((x, i) => '<a href="#' + x.id + '" class="' + (i === sel ? "sel" : "") + '"><span class="mi">' + x.icon + "</span><b>" + esc(x.name) + "</b><small>" + esc(x.mod.name + (x.group && x.group !== x.mod.name ? " › " + x.group : "")) + " · " + esc(x.desc) + "</small></a>").join(""); }
+    function rows() { return found.map((x, i) => '<a href="#' + x.id + '" class="' + (i === sel ? "sel" : "") + '">' + App.icon(x.icon) + "<b>" + esc(x.name) + "</b><small>" + esc(x.mod.name + (x.group && x.group !== x.mod.name ? " › " + x.group : "")) + " · " + esc(x.desc) + "</small></a>").join(""); }
     sInput.addEventListener("input", () => { sel = 0; drawSearch(); });
     sInput.addEventListener("focus", () => { sel = 0; drawSearch(); });
     sInput.addEventListener("keydown", e => {
@@ -126,6 +126,17 @@
     }
     // 메뉴를 숨기거나 회사 이름이 바뀌었을 때 틀만 다시 그리기
     App.drawMenu = function () { drawTop(); drawSide(); };
+
+    // 큰 숫자 뒤의 "원"·"명" 같은 단위를 작게 보여 준다. 화면이 다시 그려질 때마다 알아서 다시 입힌다.
+    function smallUnit() {
+      content.querySelectorAll(".stat-value:not([data-u])").forEach(el => {
+        el.setAttribute("data-u", "1");
+        if (el.childNodes.length !== 1 || el.firstChild.nodeType !== 3) return;
+        const m = el.textContent.match(/^(-?[\d,]+)(원|명|일|건)$/);
+        if (m) el.innerHTML = m[1] + '<span class="unit">' + m[2] + "</span>";
+      });
+    }
+    new MutationObserver(smallUnit).observe(content, { childList: true, subtree: true });
 
     document.body.classList.toggle("side-collapsed", !!Nav.state().collapsed);
     window.addEventListener("hashchange", show);

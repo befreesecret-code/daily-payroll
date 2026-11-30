@@ -35,6 +35,7 @@ index.html             화면 틀(위 메뉴, 왼쪽 메뉴, 제목) + 불러올
 js/version.js          ★ 버전 (고칠 때마다 올리기)
 js/core.js             도우미: App.store, 날짜·숫자, App.modal(작은 창), App.toast, App.print, App.screen(화면 등록), App.go(화면 이동)
 js/data.js             App.DB: 설정 기본값(근로자 항목·세율·계산식·명세서 양식·장부 항목), 근로자·근무 기록·급여대장·장부 저장
+js/icons.js            선 아이콘 (App.icon("이름") 또는 글자 안에 <i data-ic=이름></i>)
 js/formula.js          App.Formula: 계산식 풀이기 (eval 을 쓰지 않는다)
 js/calc.js             App.Calc: 급여 계산 (기본급 → 지급 항목 → 공제 항목)
 js/xlsx-lite.js        App.Xlsx: 엑셀(.xlsx) 읽기·만들기, 붙여넣은 글자 읽기 (바깥 프로그램 없이 직접 만든 것)
@@ -49,7 +50,8 @@ js/pages/reports.js    급여대장·급여명세서·신고 자료·부서별 �
 js/pages/settings.js   기초등록·설정 화면들 (base/..., set/...), 장부 항목·거래처 (acct/cats, acct/parties), 근로자 항목·부서 (pay/fields, pay/depts)
 js/update.js           새 버전 자동 감지
 js/main.js             화면 틀 그리기: 위 메뉴, 왼쪽 메뉴, 즐겨찾기, 메뉴 찾기, 화면 전환
-css/app.css            모양
+css/app.css            모양 (애플 느낌 "그래파이트": 위·왼쪽 메뉴는 어둡게, 본문은 밝은 회색 바탕 + 흰 상자). 색·크기는 맨 위 :root 값으로 바꾼다
+assets/fonts/          글꼴 프리텐다드 (OFL 라이선스, 저장소에 함께 둔다. 바깥 서버에서 불러오지 않는다)
 docs/조사결과.md        급여: 다른 프로그램 기능·후기·세법 조사 정리
 docs/조사결과-장부.md   장부: 다른 프로그램 기능·후기·장부 규칙 조사, 수익 모델 생각
 ```
@@ -68,6 +70,9 @@ docs/조사결과-장부.md   장부: 다른 프로그램 기능·후기·장부
   - 현금 맞추기: 저장 키 `cash` = `{ 날짜: { counted, expected } }`, 거스름돈은 설정의 `ledger.cashFloat`.
 - 즐겨찾기는 설정의 `favs`(화면 id 목록, 백업에 들어감). 최근 메뉴·왼쪽 메뉴 접기·큰 메뉴별 마지막 화면은 저장 키 `nav`(그 컴퓨터에만).
 - 메뉴 숨기기는 설정의 `features.menu[화면 id] === false`.
+- 모양 규칙: 그림 문자(이모지)를 쓰지 않고 `js/icons.js` 의 선 아이콘을 쓴다. 메뉴의 `icon` 도 아이콘 이름이다. 새 아이콘이 필요하면 icons.js 에 길(path)을 더한다.
+  - 금액처럼 큰 숫자는 `.stat-value` 에 넣으면 단위(원·명·일)가 저절로 작게 붙는다. 숫자 칸은 오른쪽 맞춤(`class="r"`).
+  - 버튼은 `.btn`(기본) `.btn.primary`(가장 중요한 하나) `.btn.danger`(지우기). 고르는 단추 묶음은 `.seg`.
 - 그림표는 `css/app.css` 의 `--s1`(들어온 돈, 파랑) `--s2`(나간 돈, 주황)만 쓴다. 숫자 표가 항상 같이 있어야 한다.
 - 계산식에서 쓰는 이름은 설정의 세율·기준값(`consts`) 이름, 계산 항목 이름, 그리고 `App.Calc.varList()` 에 있는 것들이다.
 

@@ -161,9 +161,9 @@
         el.innerHTML =
           '<div class="card"><div class="toolbar">' +
             '<div class="seg">' + [["month", "한 달"], ["week", "한 주"], ["day", "하루"], ["custom", "날짜 직접"]].map(k => '<button data-kind="' + k[0] + '" class="' + (st.kind === k[0] ? "on" : "") + '">' + k[1] + "</button>").join("") + "</div>" +
-            (st.kind === "month" ? '<div class="month-nav"><button class="btn icon" data-m="-1">◀</button><b>' + App.monthLabel(st.ym) + '</b><button class="btn icon" data-m="1">▶</button></div>'
+            (st.kind === "month" ? '<div class="month-nav"><button class="btn icon" data-m="-1"><i data-ic=left></i></button><b>' + App.monthLabel(st.ym) + '</b><button class="btn icon" data-m="1"><i data-ic=right></i></button></div>'
               : st.kind === "custom" ? '<input type="date" data-d="from" value="' + st.from + '"> ~ <input type="date" data-d="to" value="' + st.to + '">'
-              : '<button class="btn icon" data-step="-1">◀</button><input type="date" data-d="day" value="' + st.day + '"><button class="btn icon" data-step="1">▶</button>') +
+              : '<button class="btn icon" data-step="-1"><i data-ic=left></i></button><input type="date" data-d="day" value="' + st.day + '"><button class="btn icon" data-step="1"><i data-ic=right></i></button>') +
             (st.kind === "month" ? "" : '<span class="muted">' + esc(p.label) + "</span>") +
             (hasDept ? '<span class="grow"></span><select data-dept>' + App.Workers.deptOptions(st.dept, false, "모든 부서") + '<option value="-"' + (st.dept === "-" ? " selected" : "") + ">부서 없는 사람</option></select>" : "") + "</div>" +
             (st.kind !== "month" ? '<p class="info-box">국민연금·건강보험은 한 달 기준으로 정해져요. 한 달보다 짧게 계산하면 그 기간에 일한 날 수만 보고 판단하니, 필요하면 사람을 눌러 금액을 고쳐 주세요.</p>' : "") +

@@ -44,8 +44,8 @@
     function draw() {
       el.innerHTML = '<div class="card"><h2>근로자 항목</h2><p class="muted small">근로자를 등록할 때 적는 칸을 정해요. 필요한 것만 켜 두면 등록이 간단해져요. 회사에 맞게 새 항목을 만들 수도 있어요.</p>' +
         '<div class="table-wrap"><table class="tbl"><thead><tr><th>보이기</th><th>항목 이름</th><th>종류</th><th>순서</th><th></th></tr></thead><tbody>' +
-        S.fields.map((f, i) => '<tr data-i="' + i + '"><td><input type="checkbox" data-on ' + (f.on ? "checked" : "") + (f.locked ? " disabled" : "") + "></td><td>" + esc(f.label) + (f.locked ? ' <span class="tag">꼭 필요</span>' : f.custom ? ' <span class="tag blue">내가 만든 항목</span>' : "") + (f.hint ? '<br><small class="muted">' + esc(f.hint) + "</small>" : "") + "</td><td>" + (TYPES[f.type] || FIXED[f.type] || "정해진 값") + '</td><td><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button></td><td><button class="btn small" data-edit>고치기</button>' + (f.custom ? ' <button class="btn small danger" data-del>지우기</button>' : "") + "</td></tr>").join("") +
-        '</tbody></table></div><div class="toolbar"><button class="btn primary" data-add>+ 항목 새로 만들기</button></div></div>';
+        S.fields.map((f, i) => '<tr data-i="' + i + '"><td><input type="checkbox" data-on ' + (f.on ? "checked" : "") + (f.locked ? " disabled" : "") + "></td><td>" + esc(f.label) + (f.locked ? ' <span class="tag">꼭 필요</span>' : f.custom ? ' <span class="tag blue">내가 만든 항목</span>' : "") + (f.hint ? '<br><small class="muted">' + esc(f.hint) + "</small>" : "") + "</td><td>" + (TYPES[f.type] || FIXED[f.type] || "정해진 값") + '</td><td><button class="btn icon mini" data-up><i data-ic=up></i></button><button class="btn icon mini" data-down><i data-ic=down></i></button></td><td><button class="btn small" data-edit>고치기</button>' + (f.custom ? ' <button class="btn small danger" data-del>지우기</button>' : "") + "</td></tr>").join("") +
+        '</tbody></table></div><div class="toolbar"><button class="btn primary" data-add><i data-ic=plus></i> 항목 새로 만들기</button></div></div>';
     }
     el.onclick = e => {
       const tr = e.target.closest("tr[data-i]"), i = tr ? +tr.getAttribute("data-i") : -1;
@@ -69,7 +69,7 @@
         '<div class="quick-add"><input data-c placeholder="부서코드 (예: D01)" style="max-width:180px"><input data-n placeholder="부서 이름 (예: 영업팀)"><button class="btn primary" data-add>추가</button></div>' +
         (S.depts.length ?
           '<div class="table-wrap" style="margin-top:12px"><table class="tbl form-tbl"><thead><tr><th>부서코드</th><th>부서 이름</th><th>사람 수</th><th>순서</th><th></th></tr></thead><tbody>' +
-          S.depts.map((d, i) => '<tr data-i="' + i + '"><td><input data-dc value="' + esc(d.code) + '" style="max-width:140px"></td><td><input data-dn value="' + esc(d.name) + '"></td><td class="r">' + (cnt[d.id] || 0) + '명</td><td class="nowrap"><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button></td><td><button class="btn small" data-people>사람 보기</button> <button class="btn small danger" data-del>지우기</button></td></tr>').join("") +
+          S.depts.map((d, i) => '<tr data-i="' + i + '"><td><input data-dc value="' + esc(d.code) + '" style="max-width:140px"></td><td><input data-dn value="' + esc(d.name) + '"></td><td class="r">' + (cnt[d.id] || 0) + '명</td><td class="nowrap"><button class="btn icon mini" data-up><i data-ic=up></i></button><button class="btn icon mini" data-down><i data-ic=down></i></button></td><td><button class="btn small" data-people>사람 보기</button> <button class="btn small danger" data-del>지우기</button></td></tr>').join("") +
           '</tbody></table></div><p class="muted small">부서 없는 사람: ' + none + '명. 칸을 고치면 바로 저장돼요.</p>'
           : '<p class="empty">아직 등록된 부서가 없어요. 위에 부서코드와 이름을 적고 추가를 눌러 주세요.</p>') +
         '<div class="toolbar"><button class="btn" data-sort>부서코드 순서로 정렬</button><button class="btn" data-xlsx>엑셀로 내려받기</button><button class="btn" data-paste>엑셀로 한꺼번에 등록</button></div></div>';
@@ -168,7 +168,7 @@
     function draw() {
       const used = {}; DB.txns().forEach(t => used[t.cat] = (used[t.cat] || 0) + 1);
       const catTbl = kind => '<div class="table-wrap"><table class="tbl"><thead><tr><th>쓰기</th><th>항목</th><th>세무사에게 보낼 때 이름</th><th>적은 횟수</th><th>순서</th><th></th></tr></thead><tbody>' +
-        G.cats.map((c, i) => c.kind !== kind ? "" : '<tr data-i="' + i + '" class="' + (c.on === false ? "dim" : "") + '"><td><input type="checkbox" data-on ' + (c.on !== false ? "checked" : "") + "></td><td><b>" + esc(c.name) + "</b>" + (c.personal ? ' <span class="tag">개인 돈</span>' : "") + (c.asset ? ' <span class="tag">장비</span>' : "") + (c.custom ? ' <span class="tag blue">내가 만든 항목</span>' : "") + "</td><td>" + esc(c.acct || "") + "</td><td class='r'>" + (used[c.id] || 0) + '</td><td class="nowrap"><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button></td><td><button class="btn small" data-edit>고치기</button>' + (c.custom ? ' <button class="btn small danger" data-del>지우기</button>' : "") + "</td></tr>").join("") + "</tbody></table></div>";
+        G.cats.map((c, i) => c.kind !== kind ? "" : '<tr data-i="' + i + '" class="' + (c.on === false ? "dim" : "") + '"><td><input type="checkbox" data-on ' + (c.on !== false ? "checked" : "") + "></td><td><b>" + esc(c.name) + "</b>" + (c.personal ? ' <span class="tag">개인 돈</span>' : "") + (c.asset ? ' <span class="tag">장비</span>' : "") + (c.custom ? ' <span class="tag blue">내가 만든 항목</span>' : "") + "</td><td>" + esc(c.acct || "") + "</td><td class='r'>" + (used[c.id] || 0) + '</td><td class="nowrap"><button class="btn icon mini" data-up><i data-ic=up></i></button><button class="btn icon mini" data-down><i data-ic=down></i></button></td><td><button class="btn small" data-edit>고치기</button>' + (c.custom ? ' <button class="btn small danger" data-del>지우기</button>' : "") + "</td></tr>").join("") + "</tbody></table></div>";
       if (part === "basic") el.innerHTML =
 '<div class="card"><h2>장부 기본 설정</h2><div class="form">' +
         '<label class="row"><span>사업 종류 (부가세)</span><select data-k="taxType"><option value="general"' + (G.taxType === "general" ? " selected" : "") + '>일반과세자</option><option value="simple"' + (G.taxType === "simple" ? " selected" : "") + '>간이과세자</option><option value="free"' + (G.taxType === "free" ? " selected" : "") + '>면세사업자</option></select><small class="muted">사업자등록증에 적혀 있어요. 부가세 어림 계산에 써요.</small></label>' +
@@ -180,13 +180,13 @@
         '<label class="row check"><input type="checkbox" data-k="autoPayroll" ' + (G.autoPayroll ? "checked" : "") + '> <span>급여대장을 저장하면 장부에 "인건비"로 저절로 적기</span></label></div></div>';
       else if (part === "cats") el.innerHTML =
         '<div class="card"><h2>들어온 돈 항목</h2>' + catTbl("in") + "<h2 style='margin-top:18px'>나간 돈 항목</h2>" + catTbl("out") +
-        '<div class="toolbar"><button class="btn primary" data-add>+ 항목 새로 만들기</button><span class="grow"></span><button class="btn danger" data-reset>처음 항목으로 되돌리기</button></div>' +
+        '<div class="toolbar"><button class="btn primary" data-add><i data-ic=plus></i> 항목 새로 만들기</button><span class="grow"></span><button class="btn danger" data-reset>처음 항목으로 되돌리기</button></div>' +
         '<p class="muted small">안 쓰는 항목은 "쓰기"를 꺼 두면 고르는 목록에서 사라져요. 이미 적은 기록은 그대로 남아요.</p></div>';
       else el.innerHTML =
         '<div class="card"><h2>거래처</h2><p class="muted small">자주 거래하는 곳을 적어 두면 장부를 적을 때 골라 넣을 수 있어요. 장부에 적은 거래처는 여기 없어도 저절로 목록에 나와요. 사업자등록번호는 거래 내역서에 함께 찍혀요.</p>' +
         '<table class="tbl form-tbl"><thead><tr><th>거래처 이름</th><th>사업자등록번호</th><th>메모</th><th></th></tr></thead><tbody>' +
         (G.parties || []).map((p, i) => '<tr data-p="' + i + '"><td><input data-pk="name" value="' + esc(p.name) + '"></td><td><input data-pk="bizNo" value="' + esc(p.bizNo || "") + '" placeholder="000-00-00000"></td><td><input data-pk="memo" value="' + esc(p.memo || "") + '"></td><td><button class="btn small danger" data-pdel>지우기</button></td></tr>').join("") +
-        '</tbody></table><div class="toolbar"><button class="btn" data-padd>+ 거래처 추가</button></div></div>';
+        '</tbody></table><div class="toolbar"><button class="btn" data-padd><i data-ic=plus></i> 거래처 추가</button></div></div>';
     }
     el.onchange = e => {
       const t = e.target, k = t.getAttribute("data-k");
@@ -238,7 +238,7 @@
         '<label class="row"><span>새 근로자의 기본 구분</span><select data-k="defaultType">' + S.types.map(t => '<option value="' + t.id + '"' + (W.defaultType === t.id ? " selected" : "") + ">" + esc(t.name) + "</option>").join("") + "</select></label>" +
         '<label class="row"><span>새 근로자의 기본 급여 형태</span><select data-k="defaultPayType">' + DB.PAY_TYPES.map(t => '<option value="' + t.id + '"' + (W.defaultPayType === t.id ? " selected" : "") + ">" + t.name + "</option>").join("") + "</select></label></div></div>" +
         '<div class="card"><h2>근로자 구분</h2><p class="muted small">구분에 따라 떼는 세금이 달라져요. (어떤 구분에 어떤 세금을 뗄지는 기초등록 → 계산 방법에서 정해요)</p>' +
-        '<table class="tbl"><tbody>' + S.types.map((t, i) => '<tr data-i="' + i + '"><td><input data-tname value="' + esc(t.name) + '"></td><td>' + (["daily", "free", "etc"].indexOf(t.id) >= 0 ? '<span class="tag">기본</span>' : '<button class="btn small danger" data-tdel>지우기</button>') + "</td></tr>").join("") + '</tbody></table><div class="toolbar"><button class="btn" data-tadd>+ 구분 새로 만들기</button></div></div>';
+        '<table class="tbl"><tbody>' + S.types.map((t, i) => '<tr data-i="' + i + '"><td><input data-tname value="' + esc(t.name) + '"></td><td>' + (["daily", "free", "etc"].indexOf(t.id) >= 0 ? '<span class="tag">기본</span>' : '<button class="btn small danger" data-tdel>지우기</button>') + "</td></tr>").join("") + '</tbody></table><div class="toolbar"><button class="btn" data-tadd><i data-ic=plus></i> 구분 새로 만들기</button></div></div>';
     }
     el.onchange = e => {
       const k = e.target.getAttribute("data-k"), v = e.target.value;
@@ -271,7 +271,7 @@
         '<div class="table-wrap"><table class="tbl form-tbl"><thead><tr><th>이름</th><th>값</th><th>설명</th><th></th></tr></thead><tbody>' +
         S.consts.map((c, i) => '<tr data-i="' + i + '"><td><b>' + esc(c.key) + '</b></td><td class="nowrap"><input class="num w100" data-v value="' + show(c) + '"> ' + (c.pct ? "%" : "") + "</td><td>" + (def[c.key] ? '<span class="muted small">' + esc(c.memo || "") + "</span>" : '<input data-memo value="' + esc(c.memo || "") + '" placeholder="설명">') + "</td><td>" +
           (def[c.key] ? (Number(def[c.key].value) !== Number(c.value) ? '<button class="btn small" data-back title="처음 값: ' + show(def[c.key]) + '">처음 값으로</button>' : "") : '<button class="btn small danger" data-del>지우기</button>') + "</td></tr>").join("") +
-        '</tbody></table></div><div class="toolbar"><button class="btn" data-add>+ 기준값 새로 만들기</button></div>' +
+        '</tbody></table></div><div class="toolbar"><button class="btn" data-add><i data-ic=plus></i> 기준값 새로 만들기</button></div>' +
         '<p class="muted small">새로 만든 기준값은 "계산 방법"의 식에서 이름으로 불러 쓸 수 있어요.</p></div>';
     }
     el.onchange = e => {
@@ -355,16 +355,16 @@
       App.modal({ title: isNew ? "계산 항목 새로 만들기" : "계산 항목 고치기", body, wide: true, buttons: btns });
     }
     function draw() {
-      const list = kind => S.items.map((it, i) => it.kind !== kind ? "" : '<tr data-i="' + i + '" class="' + (it.on === false ? "dim" : "") + '"><td><input type="checkbox" data-on ' + (it.on !== false ? "checked" : "") + (it.id === "basic" ? " disabled" : "") + "></td><td><b>" + esc(it.name) + '</b><br><small class="muted">' + esc(it.memo || "") + "</small></td><td>" + esc(typeNames(it)) + '</td><td><code class="formula">' + esc(it.formula) + '</code></td><td class="nowrap"><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button> <button class="btn small" data-edit>고치기</button></td></tr>').join("");
+      const list = kind => S.items.map((it, i) => it.kind !== kind ? "" : '<tr data-i="' + i + '" class="' + (it.on === false ? "dim" : "") + '"><td><input type="checkbox" data-on ' + (it.on !== false ? "checked" : "") + (it.id === "basic" ? " disabled" : "") + "></td><td><b>" + esc(it.name) + '</b><br><small class="muted">' + esc(it.memo || "") + "</small></td><td>" + esc(typeNames(it)) + '</td><td><code class="formula">' + esc(it.formula) + '</code></td><td class="nowrap"><button class="btn icon mini" data-up><i data-ic=up></i></button><button class="btn icon mini" data-down><i data-ic=down></i></button> <button class="btn small" data-edit>고치기</button></td></tr>').join("");
       const head = "<thead><tr><th>쓰기</th><th>이름</th><th>누구에게</th><th>계산식</th><th></th></tr></thead>";
       el.innerHTML = '<div class="card"><h2>계산 방법</h2><p class="muted small">급여를 계산하는 식이에요. 처음에는 지금 세법에 맞춰져 있어요. 위에서부터 차례로 계산하고, 앞에서 계산한 항목을 뒤의 식에서 이름으로 쓸 수 있어요. 필요 없는 항목은 "쓰기"를 꺼 두세요.</p>' +
         "<h3>주는 돈 (지급)</h3><div class='table-wrap'><table class='tbl'>" + head + "<tbody>" + list("pay") + "</tbody></table></div>" +
         "<h3>떼는 돈 (공제)</h3><div class='table-wrap'><table class='tbl'>" + head + "<tbody>" + list("ded") + "</tbody></table></div>" +
-        '<div class="toolbar"><button class="btn primary" data-add>+ 계산 항목 새로 만들기</button><span class="grow"></span><button class="btn danger" data-reset>처음 계산 방법으로 되돌리기</button></div></div>' +
+        '<div class="toolbar"><button class="btn primary" data-add><i data-ic=plus></i> 계산 항목 새로 만들기</button><span class="grow"></span><button class="btn danger" data-reset>처음 계산 방법으로 되돌리기</button></div></div>' +
         '<div class="card"><h2>직접 금액을 적는 항목</h2><p class="muted small">식대, 가불금처럼 그때그때 금액이 다른 것들이에요. 급여 계산에서 사람을 누르면 금액을 적을 수 있어요.</p>' +
         '<table class="tbl form-tbl"><thead><tr><th>이름</th><th>종류</th><th>세금</th><th></th></tr></thead><tbody>' +
         S.extras.map((x, i) => '<tr data-x="' + i + '"><td><input data-xn value="' + esc(x.name) + '"></td><td><select data-xk><option value="pay"' + (x.kind === "pay" ? " selected" : "") + '>주는 돈</option><option value="ded"' + (x.kind === "ded" ? " selected" : "") + ">떼는 돈</option></select></td><td>" + (x.kind === "pay" ? '<label class="check"><input type="checkbox" data-xt ' + (x.nontax ? "checked" : "") + "> 세금 안 매김</label>" : "") + '</td><td><button class="btn small danger" data-xdel>지우기</button></td></tr>').join("") +
-        '</tbody></table><div class="toolbar"><button class="btn" data-xadd>+ 항목 새로 만들기</button></div></div>';
+        '</tbody></table><div class="toolbar"><button class="btn" data-xadd><i data-ic=plus></i> 항목 새로 만들기</button></div></div>';
     }
     el.onclick = e => {
       const tr = e.target.closest("tr[data-i]"), i = tr ? +tr.getAttribute("data-i") : -1;
@@ -400,7 +400,7 @@
       tg("site", "근무 장소 칸", "근무 기록에 장소를 적는 칸") + tg("memo", "메모 칸", "근무 기록에 메모를 적는 칸") + tg("rate", "그날 단가 칸", "평소와 다른 금액으로 일한 날, 그날만 단가를 바꾸는 칸") +
       tg("alertMinWage", "최저임금 알림", "시급으로 바꿨을 때 최저임금보다 적으면 알려 줘요") + tg("alertIns", "국민연금·건강보험 알림", "한 달에 정해진 날 수 이상 일한 사람을 알려 줘요") + tg("alertLong", "오래 일한 사람 알림", "같은 사람이 3개월 넘게 이어서 일하면 알려 줘요 (일용직 세금 방식을 쓸 수 없게 될 수 있어요)") + "</div>" +
       '<div class="card"><h2>메뉴 보이기</h2><p class="muted small">쓰지 않는 메뉴는 꺼 두면 위쪽·왼쪽 메뉴와 메뉴 찾기에서 사라져요. 한 묶음을 모두 끄면 그 큰 메뉴도 사라져요. 꺼도 적어 둔 내용은 지워지지 않아요.</p>' +
-      App.MENU.filter(m => m.id !== "home" && m.id !== "set").map(m => '<h3>' + esc(m.name) + '</h3><div class="menu-toggles">' + m.groups.map(g => '<div><div class="muted small">' + esc(g.name) + "</div>" + g.items.map(it => '<label class="check"><input type="checkbox" data-menu="' + it.id + '" ' + (F.menu[it.id] === false ? "" : "checked") + "> " + it.icon + " " + esc(it.name) + "</label>").join("") + "</div>").join("") + "</div>").join("") + "</div>";
+      App.MENU.filter(m => m.id !== "home" && m.id !== "set").map(m => '<h3>' + esc(m.name) + '</h3><div class="menu-toggles">' + m.groups.map(g => '<div><div class="muted small">' + esc(g.name) + "</div>" + g.items.map(it => '<label class="check"><input type="checkbox" data-menu="' + it.id + '" ' + (F.menu[it.id] === false ? "" : "checked") + "> " + App.icon(it.icon) + " " + esc(it.name) + "</label>").join("") + "</div>").join("") + "</div>").join("") + "</div>";
     el.onchange = e => {
       const f = e.target.getAttribute("data-f"), m = e.target.getAttribute("data-menu");
       if (f) F[f] = e.target.checked; else if (m) F.menu[m] = e.target.checked; else return;

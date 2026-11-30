@@ -203,7 +203,7 @@
         "</div>" +
         '<div class="card">' +
           '<div class="toolbar">' +
-            '<input data-search placeholder="🔍 이름·부서 찾기" style="max-width:200px">' +
+            '<input data-search placeholder="이름·부서 찾기" style="max-width:200px">' +
             '<select data-dq>' + deptOptions(dq, false, "모든 부서") + '<option value="-">부서 없는 사람</option></select>' +
             '<label class="check"><input type="checkbox" data-all> 그만둔 사람도 보기</label>' +
             '<span class="grow"></span>' +
