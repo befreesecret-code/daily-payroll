@@ -87,6 +87,14 @@ App.DB = (function () {
         { key: "보험기준일수", value: 8, memo: "한 달에 이 날 수 이상 일하면 국민연금·건강보험을 뗍니다(자동일 때)" },
         { key: "최저시급", value: 10320, memo: "최저임금(시급). 이보다 적으면 알려 드려요" }
       ],
+      // 해가 바뀌면 달라지는 값. consts 는 기준 해(constBase)의 값이고, 여기에는 그 뒤 해에 "달라진 것만" 적는다.
+      // 어떤 날짜의 값 = 기준 해 값 + 그 날짜의 해까지 차례로 덮어쓴 값 (2028년을 안 적었으면 2027년 값을 그대로 쓴다)
+      constBase: 2026,
+      constYears: {
+        // 2027년: 최저임금 10,700원(2026.8.5 고시), 국민연금 근로자 5.0%(법으로 정해짐), 장기요양 건강보험료의 13.90%(2026.10.30 의결)
+        // 건강보험 3.595% 는 그대로. 고용보험 1.0%·프리랜서 2% 는 아직 확정 전이라 넣지 않았다 (docs/조사결과.md)
+        "2027": { 최저시급: 10700, 국민연금율: 0.05, 장기요양율: 0.139 }
+      },
       // 계산 항목. kind: pay(지급)/ded(공제). types: 적용할 구분(비어 있으면 모두)
       items: [
         { id: "basic", name: "기본급", kind: "pay", formula: "기본급", types: [], on: true, memo: "단가 × 일한 양 (일급·시급·주급·월급에 맞게 자동 계산)" },
@@ -180,6 +188,7 @@ App.DB = (function () {
       s.fields.splice(at + 1, 0, d.fields.filter(f => f.id === "dept")[0]);
     }
     if (!Array.isArray(s.depts)) s.depts = [];
+    if (!s.constYears || typeof s.constYears !== "object") s.constYears = d.constYears;
     if (s.template === OLD_TEMPLATE) s.template = DEFAULT_TEMPLATE;
     if (!Array.isArray(s.ledger.cats)) s.ledger.cats = d.ledger.cats;
     // 새로 생긴 기준값은 뒤에 붙인다
@@ -247,7 +256,25 @@ App.DB = (function () {
   function payTypeName(id) { const t = PAY_TYPES.filter(x => x.id === id)[0]; return t ? t.name : ""; }
   function field(id) { return settings().fields.filter(f => f.id === id)[0] || null; }
   function fieldsOn() { return settings().fields.filter(f => f.on); }
-  function constVal(key) { const c = settings().consts.filter(x => x.key === key)[0]; return c ? Number(c.value) || 0 : 0; }
+  // 그 날짜에 쓰는 세율·기준값 모두 { 이름: 값 }. 날짜를 안 주면 오늘.
+  function constsFor(date) {
+    const S = settings(), out = {}, y = +String(date || App.today()).slice(0, 4);
+    S.consts.forEach(c => out[c.key] = Number(c.value) || 0);
+    Object.keys(S.constYears || {}).map(Number).sort((a, b) => a - b).forEach(yy => {
+      if (yy > y) return;
+      const o = S.constYears[yy] || {};
+      Object.keys(o).forEach(k => { if (k in out) out[k] = Number(o[k]) || 0; });
+    });
+    return out;
+  }
+  function constVal(key, date) { return constsFor(date)[key] || 0; }
+  // 그 날짜에 그 사람에게 적용되는 금액(단가). 근로자의 rateHist: [{ from: "2027-01-01", rate: 10700 }] — 그 날부터 바뀌는 금액
+  function rateAt(w, date) {
+    let rate = Number(w.rate) || 0;
+    const d = String(date || App.today());
+    (w.rateHist || []).slice().sort((a, b) => (a.from < b.from ? -1 : 1)).forEach(h => { if (h.from && h.from <= d) rate = Number(h.rate) || 0; });
+    return rate;
+  }
 
   // ───── 부서 ─────
   function depts() { return settings().depts; }
@@ -328,7 +355,7 @@ App.DB = (function () {
     records, saveRecords, recordsBetween, addRecord, removeRecords, cleanRecord, isEmptyRecord,
     payrolls, savePayrolls, adjust, saveAdjust,
     txns, saveTxns, setTxns, recurring, saveRecurring, cash, saveCash,
-    typeName, payTypeName, field, fieldsOn, constVal, sites,
+    typeName, payTypeName, field, fieldsOn, constVal, constsFor, rateAt, sites,
     depts, dept, deptLabel, deptFind, addDept, inDept,
     exportAll, importAll, clearAll, addSample
   };

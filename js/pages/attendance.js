@@ -58,12 +58,12 @@
     if (!rows.length) rows = [{}];
     const body = document.createElement("div");
     function draw() {
-      body.innerHTML = '<p class="muted">' + esc(w.name) + " · " + App.dateLabel(date) + " · " + DB.payTypeName(w.payType) + " " + App.won(w.rate) + "</p>" +
+      body.innerHTML = '<p class="muted">' + esc(w.name) + " · " + App.dateLabel(date) + " · " + DB.payTypeName(w.payType) + " " + App.won(DB.rateAt(w, date)) + "</p>" +
         '<div class="table-wrap"><table class="tbl form-tbl"><thead><tr><th>일수</th><th>시간</th>' + (F.rate ? "<th>그날 단가</th>" : "") + (F.site ? "<th>근무 장소</th>" : "") + (F.memo ? "<th>메모</th>" : "") + "<th></th></tr></thead><tbody>" +
         rows.map((r, i) => '<tr data-i="' + i + '">' +
           '<td><input class="num w60" data-k="days" inputmode="decimal" value="' + (r.days || "") + '"></td>' +
           '<td><input class="num w60" data-k="hours" inputmode="decimal" value="' + (r.hours || "") + '"></td>' +
-          (F.rate ? '<td><input class="num w100" data-k="rate" inputmode="numeric" placeholder="' + App.num(w.rate) + '" value="' + (r.rate !== undefined ? r.rate : "") + '"></td>' : "") +
+          (F.rate ? '<td><input class="num w100" data-k="rate" inputmode="numeric" placeholder="' + App.num(DB.rateAt(w, date)) + '" value="' + (r.rate !== undefined ? r.rate : "") + '"></td>' : "") +
           (F.site ? '<td><input data-k="site" list="dd-sites" value="' + esc(r.site || "") + '"></td>' : "") +
           (F.memo ? '<td><input data-k="memo" value="' + esc(r.memo || "") + '"></td>' : "") +
           '<td><button class="btn icon" data-del title="이 줄 지우기"><i data-ic=x></i></button></td></tr>').join("") +
@@ -374,7 +374,7 @@
     const sl = st.slip;
     function amount(l) {
       const w = DB.workerByName(l.name); if (!w) return null;
-      const r = DB.cleanRecord({ days: l.days, hours: l.hours, rate: l.rate });
+      const r = DB.cleanRecord({ date: l.date, days: l.days, hours: l.hours, rate: l.rate });
       if (DB.isEmptyRecord(r)) return null;
       return w.payType === "daily" || w.payType === "hourly" ? Calc.recAmount(r, w, S) : null;
     }
@@ -389,7 +389,7 @@
           '<td><input data-k="name" list="sl-workers" value="' + esc(l.name) + '" placeholder="이름" class="' + (l.name && !w ? "bad" : "") + '"></td>' +
           '<td><input class="num w60" data-k="days" inputmode="decimal" value="' + esc(l.days) + '"></td>' +
           '<td><input class="num w60" data-k="hours" inputmode="decimal" value="' + esc(l.hours) + '"></td>' +
-          (F.rate ? '<td><input class="num w100" data-k="rate" inputmode="numeric" value="' + esc(l.rate) + '" placeholder="' + (w ? App.num(w.rate) : "") + '"></td>' : "") +
+          (F.rate ? '<td><input class="num w100" data-k="rate" inputmode="numeric" value="' + esc(l.rate) + '" placeholder="' + (w ? App.num(DB.rateAt(w, l.date)) : "") + '"></td>' : "") +
           '<td class="r" data-amt>' + (a === null ? "" : App.num(a)) + "</td>" +
           (F.site ? '<td><input data-k="site" list="sl-sites" value="' + esc(l.site) + '" placeholder="' + esc(sl.site) + '"></td>' : "") +
           (F.memo ? '<td><input data-k="memo" value="' + esc(l.memo) + '"></td>' : "") +
@@ -438,7 +438,7 @@
       const tr = e.target.closest("tr[data-i]"); if (!tr) return;
       const l = sl.lines[+tr.getAttribute("data-i")], k = e.target.getAttribute("data-k");
       l[k] = e.target.value;
-      if (k === "name") { const w = DB.workerByName(l.name.trim()); e.target.classList.toggle("bad", !!l.name && !w); const rt = tr.querySelector('[data-k="rate"]'); if (rt) rt.placeholder = w ? App.num(w.rate) : ""; }
+      if (k === "name") { const w = DB.workerByName(l.name.trim()); e.target.classList.toggle("bad", !!l.name && !w); const rt = tr.querySelector('[data-k="rate"]'); if (rt) rt.placeholder = w ? App.num(DB.rateAt(w, l.date)) : ""; }
       sums();
     };
     el.onchange = e => {

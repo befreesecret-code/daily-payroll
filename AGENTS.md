@@ -48,6 +48,8 @@ js/pages/attendance.js 급여 > 근무 입력 화면들 (pay/grid, pay/cal, pay/
 js/pages/payroll.js    급여 > 급여 계산 (pay/calc)
 js/pages/reports.js    급여대장·급여명세서·신고 자료·부서별 집계 (pay/...), 명세서 양식 (base/template)
 js/pages/settings.js   기초등록·설정 화면들 (base/..., set/...), 장부 항목·거래처 (acct/cats, acct/parties), 근로자 항목·부서 (pay/fields, pay/depts)
+js/demo-data.js        3개월 예시 자료 (한빛식당). 버튼을 누를 때만 읽는다. tools/make-demo.js 가 만든 파일이라 손으로 고치지 않는다
+tools/make-demo.js     예시 자료를 다시 만드는 개발용 도구 (프로그램 실행에는 필요 없다. `node tools/make-demo.js`)
 js/update.js           새 버전 자동 감지
 js/main.js             화면 틀 그리기: 위 메뉴, 왼쪽 메뉴, 즐겨찾기, 메뉴 찾기, 화면 전환
 css/app.css            모양 (애플 느낌 "그래파이트": 위·왼쪽 메뉴는 어둡게, 본문은 밝은 회색 바탕 + 흰 상자). 색·크기는 맨 위 :root 값으로 바꾼다
@@ -58,7 +60,10 @@ docs/조사결과-장부.md   장부: 다른 프로그램 기능·후기·장부
 
 ## 자료 모양
 
-- 근로자: `{ id, name, dept(부서 id), type(구분 id), payType(daily/hourly/weekly/monthly), rate, active, ...항목 id별 값 }`
+- 근로자: `{ id, name, dept(부서 id), type(구분 id), payType(daily/hourly/weekly/monthly), rate, rateHist, active, ...항목 id별 값 }`
+  - `rate` 는 처음 금액, `rateHist: [{ from: "2027-01-01", rate: 10700 }]` 는 그 날부터 바뀌는 금액. 어떤 날짜의 금액은 꼭 `DB.rateAt(근로자, 날짜)` 로 구한다. (`w.rate` 를 바로 쓰지 않는다)
+- 세율·기준값은 해마다 다르다: 설정의 `consts` 는 기준 해(`constBase`, 2026) 값, `constYears: { "2027": { 최저시급: 10700, ... } }` 는 그 뒤 해에 달라진 것만. 어떤 날짜의 값은 `DB.constsFor(날짜)` / `DB.constVal(이름, 날짜)`. 급여는 마지막으로 일한 날의 해를 따른다.
+  - 새해 값은 **확정(고시·공포)된 것만** 기본값에 넣는다. 예고·국회 심의 중인 것은 넣지 않고 화면에 알림만 단다.
 - 부서: 설정의 `depts: [{ id, code(부서코드), name }]`. 화면에는 `DB.deptLabel(id)` = "코드 이름". 부서로 거를 때는 `DB.inDept(근로자, 부서id)` (""=모두, "-"=부서 없음)
 - 근무 기록: `{ id, date("YYYY-MM-DD"), wid, days?, hours?, rate?(그날 단가), site?, memo?, slip?(전표 번호) }`
 - 급여대장: `{ id, title, from, to, payDate, rows:[{ worker(복사본), basic, lines, payTotal, dedTotal, net, paid }] }` — 저장할 때의 금액을 그대로 보관한다.

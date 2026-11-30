@@ -19,7 +19,7 @@
       const S = DB.settings(), w = row.worker, c = S.company, v = {};
       Object.assign(v, { 회사명: c.name, 사업자번호: c.bizNo, 대표자: c.ceo, 회사주소: c.address, 회사전화: c.phone,
         기간: pr.from === pr.to ? pr.from : pr.from + " ~ " + pr.to, 지급일: pr.payDate,
-        이름: w.name, 구분: DB.typeName(w.type), 급여형태: DB.payTypeName(w.payType), 단가: App.won(w.rate),
+        이름: w.name, 구분: DB.typeName(w.type), 급여형태: DB.payTypeName(w.payType), 단가: App.won(row.rate !== undefined ? row.rate : w.rate),
         근무일수: row.basic.workDays + "일", 공수: App.dec(row.basic.sumDays), 근무시간: row.basic.sumHours ? App.dec(row.basic.sumHours) + "시간" : "-",
         지급합계: App.won(row.payTotal), 공제합계: App.won(row.dedTotal), 실지급액: App.won(row.net) });
       const dp = DB.dept(w.dept);

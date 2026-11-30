@@ -61,6 +61,10 @@
     if (f.type === "wtype") return esc(DB.typeName(v));
     if (f.type === "paytype") return DB.payTypeName(v);
     if (f.type === "dept") return esc(DB.deptLabel(v));
+    if (f.id === "rate") { // 오늘 적용되는 금액 + 앞으로 바뀔 금액
+      const now = DB.rateAt(w, App.today()), next = (w.rateHist || []).filter(h => h.from > App.today()).sort((a, b) => (a.from < b.from ? -1 : 1))[0];
+      return (now ? App.won(now) : "") + (next ? ' <span class="tag blue">' + (+next.from.slice(5, 7)) + "월 " + (+next.from.slice(8)) + "일부터 " + App.num(next.rate) + "</span>" : "");
+    }
     if (f.type === "money") return v ? App.won(v) : "";
     if (f.id === "rrn" && v) return esc(String(v).replace(/(\d{6})-?(\d)\d{6}/, "$1-$2******"));
     return esc(v === undefined || v === null ? "" : v);
@@ -72,13 +76,18 @@
     const S = DB.settings();
     w = w || { type: S.work.defaultType, payType: S.work.defaultPayType, active: true };
     const fields = DB.fieldsOn();
+    let hist = (w.rateHist || []).map(h => ({ from: h.from, rate: h.rate }));
+    const histHtml = () => '<div class="help-box" data-hist><b>금액이 바뀌는 날</b> <span class="muted small">최저임금이 오르거나 시급을 올려 줄 때, 언제부터 얼마인지 적어요. 그 전에 일한 날은 예전 금액으로 계산돼요.</span>' +
+      hist.map((h, i) => '<div class="toolbar" data-hi="' + i + '"><input type="date" data-hf value="' + esc(h.from || "") + '"><span>부터</span><input class="num w100" data-hr inputmode="numeric" value="' + (h.rate ? App.num(h.rate) : "") + '" placeholder="금액"><span>원</span><button class="btn icon small" data-hdel title="지우기"><i data-ic=x></i></button></div>').join("") +
+      '<div class="toolbar"><button class="btn small" data-hadd><i data-ic=plus></i> 바뀌는 날 추가</button></div></div>';
+    const readHist = () => { body.querySelectorAll("[data-hi]").forEach(r => { const h = hist[+r.getAttribute("data-hi")]; h.from = r.querySelector("[data-hf]").value; h.rate = App.toNum(r.querySelector("[data-hr]").value) || 0; }); };
     const body = document.createElement("div");
     body.innerHTML =
       '<div class="form">' + fields.map(f =>
         '<label class="row"><span>' + esc(f.label) + (f.required ? ' <b class="req">*</b>' : "") + "</span>" + fieldInput(f, w[f.id]) +
         (f.hint ? '<small class="muted">' + esc(f.hint) + "</small>" : "") + "</label>").join("") +
       (isNew ? "" : '<label class="row check"><input type="checkbox" data-active ' + (w.active !== false ? "checked" : "") + "> <span>지금 일하는 사람 (끄면 목록에서 숨겨져요)</span></label>") +
-      "</div>" +
+      "</div>" + histHtml() +
       '<p class="muted small">다른 항목(주민번호, 계좌 등)이 필요하면 <a href="#pay/fields" data-go-fields>급여 → 기초등록 → 근로자 항목</a>에서 켜거나 새로 만들 수 있어요.</p>';
     const buttons = [];
     if (!isNew) buttons.push({
@@ -100,6 +109,8 @@
         if (!data.name) { App.toast("이름을 적어 주세요."); return; }
         const same = DB.workers().filter(x => x.name === data.name && x !== w)[0];
         if (same && isNew) { App.toast("같은 이름이 이미 있어요. 구분되게 적어 주세요. (예: 김철수2)"); return; }
+        readHist();
+        data.rateHist = hist.filter(h => App.normDate(h.from) && h.rate > 0).sort((a, b) => (a.from < b.from ? -1 : 1));
         if (isNew) DB.addWorker(data);
         else {
           Object.assign(w, data);
@@ -111,7 +122,16 @@
     });
     watchNewDept(body);
     const m = App.modal({ title: isNew ? "근로자 등록" : "근로자 고치기", body, buttons });
-    body.addEventListener("click", e => { if (e.target.closest("[data-go-fields]")) m.close(); });
+    body.addEventListener("click", e => {
+      if (e.target.closest("[data-go-fields]")) m.close();
+      const add = e.target.closest("[data-hadd]"), del = e.target.closest("[data-hdel]");
+      if (add || del) {
+        readHist();
+        if (add) { const y = +App.today().slice(0, 4) + 1; hist.push({ from: y + "-01-01", rate: "" }); } else hist.splice(+del.closest("[data-hi]").getAttribute("data-hi"), 1);
+        body.querySelector("[data-hist]").outerHTML = histHtml();
+        if (add) { const rows = body.querySelectorAll("[data-hr]"); rows[rows.length - 1].focus(); }
+      }
+    });
     body.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") m.el.querySelector(".btn.primary").click(); });
   }
 

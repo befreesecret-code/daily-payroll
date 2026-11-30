@@ -89,7 +89,7 @@
       else if (e.target.closest("[data-sort]")) { S.depts.sort((a, b) => a.code.localeCompare(b.code, "ko", { numeric: true })); saved(); draw(); }
       else if (e.target.closest("[data-people]")) {
         const d = S.depts[i], list = DB.workers().filter(w => w.dept === d.id);
-        App.modal({ title: DB.deptLabel(d.id) + " 사람들", body: list.length ? '<table class="tbl"><tbody>' + list.map(w => "<tr><td>" + esc(w.name) + "</td><td>" + esc(DB.typeName(w.type)) + "</td><td>" + DB.payTypeName(w.payType) + " " + App.won(w.rate) + "</td><td>" + (w.active === false ? "그만둠" : "") + "</td></tr>").join("") + "</tbody></table>" : '<p class="empty">이 부서에 속한 사람이 없어요.</p>' });
+        App.modal({ title: DB.deptLabel(d.id) + " 사람들", body: list.length ? '<table class="tbl"><tbody>' + list.map(w => "<tr><td>" + esc(w.name) + "</td><td>" + esc(DB.typeName(w.type)) + "</td><td>" + DB.payTypeName(w.payType) + " " + App.won(DB.rateAt(w)) + "</td><td>" + (w.active === false ? "그만둠" : "") + "</td></tr>").join("") + "</tbody></table>" : '<p class="empty">이 부서에 속한 사람이 없어요.</p>' });
       }
       else if (e.target.closest("[data-del]")) {
         const d = S.depts[i], n = DB.workers().filter(w => w.dept === d.id).length;
@@ -261,30 +261,54 @@
     draw();
   }
 
-  // ───── 세율·기준값 ─────
+  // ───── 세율·기준값 (해마다 다르게) ─────
+  let constYear = "";
   function constsTab(el) {
-    const S = DB.settings();
-    const show = c => c.pct ? String(Math.round(c.value * 1e6) / 1e4) : String(c.value);
+    const S = DB.settings(), base = String(S.constBase || 2026);
+    const fmt = (c, v) => c.pct ? String(Math.round(v * 1e6) / 1e4) : String(v);
+    const years = () => [base].concat(Object.keys(S.constYears || {}).filter(y => y !== base).sort());
     function draw() {
-      const def = {}; DB.defaults().consts.forEach(c => def[c.key] = c);
-      el.innerHTML = '<div class="card"><h2>세율·기준값</h2><p class="muted small">세금과 보험료를 계산할 때 쓰는 숫자예요. 법이 바뀌면 여기 숫자만 고치면 돼요. 처음 값은 2026년 기준이에요. (2027년 최저임금은 시급 10,700원으로 정해졌어요. 해가 바뀌면 고쳐 주세요.)</p>' +
-        '<div class="table-wrap"><table class="tbl form-tbl"><thead><tr><th>이름</th><th>값</th><th>설명</th><th></th></tr></thead><tbody>' +
-        S.consts.map((c, i) => '<tr data-i="' + i + '"><td><b>' + esc(c.key) + '</b></td><td class="nowrap"><input class="num w100" data-v value="' + show(c) + '"> ' + (c.pct ? "%" : "") + "</td><td>" + (def[c.key] ? '<span class="muted small">' + esc(c.memo || "") + "</span>" : '<input data-memo value="' + esc(c.memo || "") + '" placeholder="설명">') + "</td><td>" +
-          (def[c.key] ? (Number(def[c.key].value) !== Number(c.value) ? '<button class="btn small" data-back title="처음 값: ' + show(def[c.key]) + '">처음 값으로</button>' : "") : '<button class="btn small danger" data-del>지우기</button>') + "</td></tr>").join("") +
-        '</tbody></table></div><div class="toolbar"><button class="btn" data-add><i data-ic=plus></i> 기준값 새로 만들기</button></div>' +
-        '<p class="muted small">새로 만든 기준값은 "계산 방법"의 식에서 이름으로 불러 쓸 수 있어요.</p></div>';
+      const ys = years(), thisYear = App.today().slice(0, 4);
+      if (!constYear || ys.indexOf(constYear) < 0) constYear = ys.indexOf(thisYear) >= 0 ? thisYear : ys.filter(y => y <= thisYear).pop() || base;
+      const isBase = constYear === base, def = {}; DB.defaults().consts.forEach(c => def[c.key] = c);
+      const now = DB.constsFor(constYear + "-12-31"), prev = isBase ? {} : DB.constsFor((+constYear - 1) + "-12-31"), own = isBase ? {} : (S.constYears[constYear] || {});
+      const changed = S.consts.filter(c => !isBase && c.key in own).length;
+      el.innerHTML = '<div class="card"><h2>세율·기준값</h2><p class="muted small">세금과 보험료를 계산할 때 쓰는 숫자예요. <b>해마다 다르게</b> 적어 둘 수 있어서, 해가 바뀌어도 지난해 급여는 지난해 숫자로, 올해 급여는 올해 숫자로 계산돼요. (일한 날짜의 해를 따라가요)</p>' +
+        '<div class="toolbar"><div class="seg">' + ys.map(y => '<button data-y="' + y + '" class="' + (y === constYear ? "on" : "") + '">' + y + "년" + (y === base ? " (기준)" : "") + '</button>').join("") + '</div><button class="btn small" data-addyear><i data-ic=plus></i> 다음 해 추가</button>' + (isBase ? "" : '<span class="grow"></span><button class="btn small danger" data-delyear>' + constYear + "년 값 지우기</button>") + "</div>" +
+        (constYear === "2027" ? '<div class="warn-box"><b>2027년에 더 바뀔 수 있는 것 (2026년 11월 말 기준, 아직 확정 전)</b><ul><li><b>고용보험율</b> 0.9% → 1.0% : 정부가 예고했지만 아직 공포되지 않았어요.</li><li><b>프리랜서세율</b> 3% → 2% : 국회 본회의를 통과하기 전이에요. (일부 직종은 3% 유지)</li></ul>확정되면 아래에서 그 숫자만 고치면 2027년 급여에 바로 반영돼요. 최저시급·국민연금율·장기요양율은 확정된 값으로 넣어 두었어요.</div>' : "") +
+        (isBase ? "" : '<p class="info-box">' + constYear + "년에 <b>달라진 값만</b> 고치면 돼요. 고치지 않은 값은 " + (+constYear - 1) + "년 값을 그대로 써요. 지금 " + changed + "개가 달라요.</p>") +
+        '<div class="table-wrap"><table class="tbl form-tbl"><thead><tr><th>이름</th><th>' + constYear + "년 값</th><th>설명</th><th></th></tr></thead><tbody>" +
+        S.consts.map((c, i) => { const diff = !isBase && c.key in own;
+          return '<tr data-i="' + i + '"><td><b>' + esc(c.key) + "</b>" + (diff ? ' <span class="tag blue">' + constYear + "년부터 바뀜</span>" : "") + '</td><td class="nowrap"><input class="num w100" data-v value="' + fmt(c, now[c.key]) + '"> ' + (c.pct ? "%" : "") + "</td><td>" + (def[c.key] || !isBase ? '<span class="muted small">' + esc(c.memo || "") + (diff ? " · " + (+constYear - 1) + "년에는 " + fmt(c, prev[c.key]) + (c.pct ? "%" : "") : "") + "</span>" : '<input data-memo value="' + esc(c.memo || "") + '" placeholder="설명">') + "</td><td>" +
+          (isBase ? (def[c.key] ? (Number(def[c.key].value) !== Number(c.value) ? '<button class="btn small" data-back title="처음 값: ' + fmt(c, def[c.key].value) + '">처음 값으로</button>' : "") : '<button class="btn small danger" data-del>지우기</button>')
+            : (diff ? '<button class="btn small" data-same>' + (+constYear - 1) + "년과 같게</button>" : "")) + "</td></tr>"; }).join("") +
+        "</tbody></table></div>" + (isBase ? '<div class="toolbar"><button class="btn" data-add><i data-ic=plus></i> 기준값 새로 만들기</button></div><p class="muted small">새로 만든 기준값은 "계산 방법"의 식에서 이름으로 불러 쓸 수 있어요.</p>' : "") +
+        '<p class="muted small">보험료율과 최저임금은 보통 해마다 바뀌어요. 새해 값이 정해지면 "다음 해 추가"를 눌러 미리 적어 두세요. 사람마다 시급이 바뀌는 날은 급여 → 근로자 등록에서 그 사람을 눌러 적어요.</p></div>';
     }
     el.onchange = e => {
       const tr = e.target.closest("tr[data-i]"); if (!tr) return;
-      const c = S.consts[+tr.getAttribute("data-i")];
-      if (e.target.matches("[data-v]")) { const v = App.toNum(String(e.target.value).replace("%", "")); if (v === null) { App.toast("숫자를 적어 주세요."); draw(); return; } c.value = c.pct ? Math.round(v * 1e4) / 1e6 : v; }
-      else if (e.target.matches("[data-memo]")) c.memo = e.target.value.trim();
+      const c = S.consts[+tr.getAttribute("data-i")], isBase = constYear === base;
+      if (e.target.matches("[data-v]")) {
+        let v = App.toNum(String(e.target.value).replace("%", "")); if (v === null) { App.toast("숫자를 적어 주세요."); draw(); return; }
+        v = c.pct ? Math.round(v * 1e4) / 1e6 : v;
+        if (isBase) c.value = v;
+        else {
+          const o = S.constYears[constYear] || (S.constYears[constYear] = {});
+          delete o[c.key];
+          if (DB.constsFor(constYear + "-12-31")[c.key] !== v) o[c.key] = v; // 지난해와 다를 때만 적어 둔다
+        }
+      } else if (e.target.matches("[data-memo]")) c.memo = e.target.value.trim();
       saved(); draw();
     };
     el.onclick = e => {
       const tr = e.target.closest("tr[data-i]"), i = tr ? +tr.getAttribute("data-i") : -1;
-      if (e.target.closest("[data-back]")) { S.consts[i].value = DB.defaults().consts.filter(c => c.key === S.consts[i].key)[0].value; saved(); draw(); }
-      else if (e.target.closest("[data-del]")) { S.consts.splice(i, 1); saved(); draw(); }
+      const y = e.target.closest("[data-y]");
+      if (y) { constYear = y.getAttribute("data-y"); draw(); }
+      else if (e.target.closest("[data-addyear]")) { const ys = years(), ny = String(+ys[ys.length - 1] + 1); S.constYears[ny] = S.constYears[ny] || {}; constYear = ny; saved(); draw(); }
+      else if (e.target.closest("[data-delyear]")) App.ask(constYear + "년에 따로 적어 둔 값을 지울까요?\n" + constYear + "년 급여는 그 전 해의 숫자로 계산돼요.", "지우기", true).then(ok => { if (ok) { delete S.constYears[constYear]; constYear = ""; saved(); draw(); } });
+      else if (e.target.closest("[data-same]")) { delete S.constYears[constYear][S.consts[i].key]; saved(); draw(); }
+      else if (e.target.closest("[data-back]")) { S.consts[i].value = DB.defaults().consts.filter(c => c.key === S.consts[i].key)[0].value; saved(); draw(); }
+      else if (e.target.closest("[data-del]")) { const k = S.consts[i].key; S.consts.splice(i, 1); Object.keys(S.constYears).forEach(yy => delete S.constYears[yy][k]); saved(); draw(); }
       else if (e.target.closest("[data-add]")) App.modal({ title: "기준값 새로 만들기", body: '<div class="form"><label class="row"><span>이름</span><input data-n placeholder="띄어쓰기 없이 (예: 식대한도)"></label><label class="row"><span>값</span><input class="num" data-v placeholder="예: 200000"></label><label class="row check"><input type="checkbox" data-p> <span>퍼센트(%)로 적기</span></label><label class="row"><span>설명</span><input data-m></label></div>', buttons: [{ label: "취소" }, { label: "만들기", primary: true, onClick(m) {
         const n = Calc.varName(m.body.querySelector("[data-n]").value), v = App.toNum(m.body.querySelector("[data-v]").value), p = m.body.querySelector("[data-p]").checked;
         if (!n || v === null) { App.toast("이름과 값을 적어 주세요."); return; }
@@ -417,10 +441,12 @@
       "<p class='muted small'>지금 저장된 양: 장부 " + DB.txns().length + "건 · 근로자 " + DB.workers().length + "명 · 근무 기록 " + DB.records().length + "개 · 급여대장 " + DB.payrolls().length + "개 · 약 " + App.num(size / 1024) + "KB (5,000KB까지 쓸 수 있어요)</p></div>" +
       '<div class="card"><h2>백업과 되살리기</h2><div class="toolbar"><button class="btn primary" data-backup>백업 파일 내려받기</button><label class="btn">백업 파일로 되살리기<input type="file" accept=".json" data-restore hidden></label></div>' +
       '<p class="muted small">백업 파일 하나에 설정, 장부, 근로자, 근무 기록, 급여대장이 모두 들어 있어요. 다른 컴퓨터로 옮길 때도 이 파일을 쓰면 돼요.</p></div>' +
+      '<div class="card"><h2>3개월 예시 자료 (한빛식당)</h2><p>식당 사장님이 <b>2026년 11월 ~ 2027년 1월</b> 석 달 동안 쓴 것처럼 만든 자료예요. 거래처, 근로자 8명, 근무 기록, 매출 마감, 지출, 외상, 급여대장 3개가 들어 있고, 모든 메뉴에서 볼 수 있어요.</p><div class="toolbar"><button class="btn primary" data-demo>3개월 예시 자료 불러오기</button></div><p class="muted small">불러오면 <b>지금 있는 내용이 모두 예시 자료로 바뀌어요.</b> 지금 자료를 남기려면 먼저 위에서 백업 파일을 내려받아 두세요.</p></div>' +
       '<div class="card"><h2>연습용 자료</h2><div class="toolbar"><button class="btn" data-sample>연습용 자료 넣기</button></div><p class="muted small">가짜 근로자 4명, 이번 달 근무 기록, 이번 달 가게 장부를 넣어서 바로 써 볼 수 있어요.</p></div>' +
       '<div class="card"><h2>모두 지우기</h2><div class="toolbar"><button class="btn danger" data-clear="data">장부·근로자·근무 기록·급여대장 지우기</button><button class="btn danger" data-clear="all">설정까지 모두 지우고 처음으로</button></div><p class="muted small">지우면 되돌릴 수 없어요. 먼저 백업 파일을 내려받아 두세요.</p></div>';
     el.onclick = e => {
       if (e.target.closest("[data-backup]")) App.download("급여관리_백업_" + App.today() + ".json", JSON.stringify(DB.exportAll()), "application/json");
+      else if (e.target.closest("[data-demo]")) App.loadDemo();
       else if (e.target.closest("[data-sample]")) { DB.addSample(); App.Ledger.addSample(); App.toast("연습용 자료를 넣었어요."); App.refresh(); }
       else { const c = e.target.closest("[data-clear]"); if (c) { const all = c.getAttribute("data-clear") === "all";
         App.ask(all ? "설정까지 모두 지우고 처음 상태로 돌아갈까요?\n되돌릴 수 없어요." : "장부, 근로자, 근무 기록, 급여대장을 모두 지울까요?\n(설정은 남아요) 되돌릴 수 없어요.", "모두 지우기", true).then(ok => { if (ok) { DB.clearAll(!all); App.toast("지웠어요."); if (App.drawMenu) App.drawMenu(); App.refresh(); } }); } }

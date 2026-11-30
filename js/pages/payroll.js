@@ -50,7 +50,7 @@
     const payC = pay.filter(n => n === "기본급" || used(n)), dedC = ded.filter(used);
     const head = ["이름", "부서", "구분", "급여 형태", "단가", "일한 날", "일수", "시간"].concat(payC, ["지급 합계"], dedC, ["공제 합계", "실지급액"]);
     const amt = (r, name, kind) => r.lines.filter(l => l.name === name && l.kind === kind).reduce((s, l) => s + l.amount, 0);
-    const body = rows.map(r => [r.worker.name, deptOf(r.worker), DB.typeName(r.worker.type), DB.payTypeName(r.worker.payType), Number(r.worker.rate) || 0, r.basic.workDays, r.basic.sumDays, r.basic.sumHours]
+    const body = rows.map(r => [r.worker.name, deptOf(r.worker), DB.typeName(r.worker.type), DB.payTypeName(r.worker.payType), Number(r.rate !== undefined ? r.rate : r.worker.rate) || 0, r.basic.workDays, r.basic.sumDays, r.basic.sumHours]
       .concat(payC.map(n => amt(r, n, "pay")), [r.payTotal], dedC.map(n => amt(r, n, "ded")), [r.dedTotal, r.net]));
     const total = ["합계", "", "", "", "", "", "", ""];
     for (let i = B; i < head.length; i++) total.push(body.reduce((s, b) => s + (Number(b[i]) || 0), 0));
@@ -76,7 +76,7 @@
       const ex = kind => S.extras.filter(x => x.kind === kind).map(x => "<tr><td>" + esc(x.name) + (x.nontax ? ' <span class="tag">세금 안 매김</span>' : "") + '</td><td><input class="num w100" data-ex="' + x.id + '" inputmode="numeric" value="' + (exv[x.id] ? App.num(exv[x.id]) : "") + '"></td><td class="muted small">직접 적는 항목</td></tr>').join("");
       const lines = kind => r.lines.filter(l => l.kind === kind && !l.extra).map(line).join("");
       body.innerHTML =
-        '<p class="muted">' + esc(w.name) + " · " + esc(DB.typeName(w.type)) + " · " + DB.payTypeName(w.payType) + " " + App.won(w.rate) + " · " + esc(p.label) + "</p>" +
+        '<p class="muted">' + esc(w.name) + " · " + esc(DB.typeName(w.type)) + " · " + DB.payTypeName(w.payType) + " " + App.won(res.rate) + " · " + esc(p.label) + "</p>" +
         "<div data-warn></div>" +
         '<div class="two"><div><h4>주는 돈</h4><table class="tbl form-tbl"><tbody>' + lines("pay") + ex("pay") + '</tbody><tfoot><tr><td>지급 합계</td><td class="r"><b data-tot="payTotal"></b></td><td></td></tr></tfoot></table></div>' +
         '<div><h4>떼는 돈</h4><table class="tbl form-tbl"><tbody>' + lines("ded") + ex("ded") + '</tbody><tfoot><tr><td>공제 합계</td><td class="r"><b data-tot="dedTotal"></b></td><td></td></tr></tfoot></table></div></div>' +
@@ -133,7 +133,7 @@
             payDate: m.body.querySelector("[data-pay]").value || App.today(), created: App.today(),
             rows: results.map(r => ({
               worker: JSON.parse(JSON.stringify(r.worker)), basic: r.basic, lines: r.lines.map(l => ({ id: l.id, name: l.name, kind: l.kind, amount: l.amount, memo: l.memo, extra: l.extra, manual: l.manual, nontax: l.nontax, why: l.why })),
-              payTotal: r.payTotal, nontax: r.nontax, taxable: r.taxable, dedTotal: r.dedTotal, net: r.net, explain: Calc.explain(r), paid: false
+              payTotal: r.payTotal, nontax: r.nontax, taxable: r.taxable, dedTotal: r.dedTotal, net: r.net, rate: r.rate, explain: Calc.explain(r), paid: false
             }))
           };
           const same = DB.payrolls().filter(x => x.from === p.from && x.to === p.to);

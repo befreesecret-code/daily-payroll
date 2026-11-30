@@ -214,11 +214,33 @@ window.App = (function () {
     t.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
+  // ───── 3개월 예시 자료 불러오기 ─────
+  // js/demo-data.js 는 크기가 커서 처음부터 읽지 않고, 버튼을 눌렀을 때만 읽는다.
+  function loadDemo() {
+    const has = App.DB.workers().length || App.DB.txns().length || App.DB.records().length;
+    ask("3개월 예시 자료(한빛식당, 2026년 11월 ~ 2027년 1월)를 불러올까요?" + (has ? "\n\n지금 있는 내용은 모두 예시 자료로 바뀌어요. 남기려면 먼저 설정 → 자료 관리에서 백업 파일을 내려받아 주세요." : ""), "불러오기", !!has).then(ok => {
+      if (!ok) return;
+      const done = () => {
+        try { App.DB.importAll(JSON.parse(JSON.stringify(App.DEMO))); }
+        catch (e) { toast("불러오지 못했어요: " + e.message, 4000); return; }
+        toast("3개월 예시 자료를 불러왔어요. 위 메뉴에서 회계·급여를 눌러 보세요.", 4000);
+        if (App.drawMenu) App.drawMenu();
+        if (location.hash === "#home" || !location.hash) refresh(); else location.hash = "#home";
+      };
+      if (App.DEMO) { done(); return; }
+      const sc = document.createElement("script");
+      sc.src = "js/demo-data.js?t=" + Date.now();
+      sc.onload = done;
+      sc.onerror = () => toast("예시 자료 파일을 읽지 못했어요. 인터넷 연결을 확인해 주세요.", 4000);
+      document.head.appendChild(sc);
+    });
+  }
+
   // 지금 화면 다시 그리기
   function refresh() { window.dispatchEvent(new Event("hashchange")); }
 
   return {
-    screens, screen, go, store, esc, num, won, dec, toNum, uid, toast, modal, ask, download, print, refresh,
+    screens, screen, go, store, esc, num, won, dec, toNum, uid, toast, modal, ask, download, print, refresh, loadDemo,
     DOW, pad2, ymd, toDate, today, thisMonth, monthDays, addDays, addMonths, dow, weekStartOf, monthLabel, dateLabel, normDate
   };
 })();

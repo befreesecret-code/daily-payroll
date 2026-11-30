@@ -3,7 +3,8 @@ App.Calc = (function () {
   const DB = App.DB, F = App.Formula;
 
   function dayHours(S) { return Number(S.work.dayHours) || 8; }
-  function rateOf(r, w) { return (r.rate !== undefined && r.rate !== null && r.rate !== "") ? Number(r.rate) : (Number(w.rate) || 0); }
+  // 기록 한 줄에 쓰는 금액: 그날만 다르게 적은 단가가 있으면 그것, 없으면 그 날짜에 그 사람에게 적용되는 금액
+  function rateOf(r, w) { return (r.rate !== undefined && r.rate !== null && r.rate !== "") ? Number(r.rate) : DB.rateAt(w, r.date); }
 
   // 기록 한 줄의 금액 (일급·시급만. 주급·월급은 0)
   function recAmount(r, w, S) {
@@ -27,7 +28,8 @@ App.Calc = (function () {
     });
     const days = Object.keys(byDate).sort().map(k => byDate[k]);
     const sumDays = days.reduce((s, d) => s + d.days, 0), sumHours = days.reduce((s, d) => s + d.hours, 0);
-    const rate = Number(w.rate) || 0;
+    const asOf = days.length ? days[days.length - 1].date : App.today(); // 이 계산의 기준 날짜 (마지막으로 일한 날)
+    const rate = DB.rateAt(w, asOf);
     let amount = 0, desc = "", weeks = 0, months = 0;
     if (w.payType === "weekly") {
       const set = {}; days.forEach(d => set[App.weekStartOf(d.date, S.work.weekStart)] = 1);
@@ -51,7 +53,7 @@ App.Calc = (function () {
       }
     }
     amount = Math.round(amount);
-    return { days, amount, desc, sumDays, sumHours, workDays: days.length, weeks, months };
+    return { days, amount, desc, sumDays, sumHours, workDays: days.length, weeks, months, asOf, rate };
   }
 
   function varName(name) { return String(name || "").replace(/[^A-Za-z0-9_가-힣ㄱ-ㆎ·]/g, ""); }
@@ -76,12 +78,11 @@ App.Calc = (function () {
   function compute(w, recs, S, adj) {
     S = S || DB.settings(); adj = adj || {};
     const b = basic(w, recs, S);
-    const vars = {};
-    S.consts.forEach(c => vars[c.key] = Number(c.value) || 0);
+    const vars = DB.constsFor(b.asOf); // 세율·기준값은 일한 해의 것을 쓴다
     S.items.forEach(i => { const n = varName(i.name); if (!(n in vars)) vars[n] = 0; });
     S.extras.forEach(x => vars[varName(x.name)] = 0);
     Object.assign(vars, {
-      기본급: b.amount, 단가: Number(w.rate) || 0, 근무일수: b.workDays, 공수: b.sumDays, 근무시간: b.sumHours,
+      기본급: b.amount, 단가: b.rate, 근무일수: b.workDays, 공수: b.sumDays, 근무시간: b.sumHours,
       하루시간: dayHours(S), 주수: b.weeks, 개월수: b.months, 지급합계: 0, 과세급여: 0
     });
     const ins = w.ins || "자동";
@@ -128,11 +129,11 @@ App.Calc = (function () {
     // 알림
     const feat = S.features;
     const dh = dayHours(S), min = vars.최저시급 || 0;
-    const hourly = w.payType === "hourly" ? Number(w.rate) : w.payType === "daily" ? Number(w.rate) / dh : 0;
+    const hourly = w.payType === "hourly" ? b.rate : w.payType === "daily" ? b.rate / dh : 0;
     if (feat.alertMinWage && min && hourly > 0 && hourly < min) {
-      warnings.push({ level: "warn", text: "시급으로 바꾸면 " + App.won(hourly) + "이에요. 최저임금(" + App.won(min) + ")보다 적어요." });
+      warnings.push({ level: "warn", text: "시급으로 바꾸면 " + App.won(hourly) + "이에요. " + b.asOf.slice(0, 4) + "년 최저임금(" + App.won(min) + ")보다 적어요." });
     }
-    if (!(Number(w.rate) > 0) && !b.days.some(d => d.amount > 0)) warnings.push({ level: "warn", text: "단가(금액)가 0원이에요. 급여 → 근로자 등록에서 금액을 적어 주세요." });
+    if (!(b.rate > 0) && !b.days.some(d => d.amount > 0)) warnings.push({ level: "warn", text: "단가(금액)가 0원이에요. 급여 → 근로자 등록에서 금액을 적어 주세요." });
     if (feat.alertIns && w.type === "daily" && ins === "자동" && vars.보험적용) {
       warnings.push({ level: "info", text: b.workDays + "일 일해서 국민연금·건강보험을 뗐어요. (기준: " + vars.보험기준일수 + "일 이상)" });
     }
@@ -147,7 +148,7 @@ App.Calc = (function () {
     }
 
     return {
-      wid: w.id, basic: b, lines, vars,
+      wid: w.id, basic: b, lines, vars, rate: b.rate, asOf: b.asOf,
       payTotal, nontax, taxable: payTotal - nontax, dedTotal, net: payTotal - dedTotal, warnings
     };
   }

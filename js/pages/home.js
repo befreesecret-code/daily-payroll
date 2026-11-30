@@ -55,7 +55,7 @@ App.screen("home", function (el) {
     const recent = DB.records().slice(-6).reverse();
 
     el.innerHTML =
-      (!workers.length && !DB.txns().length ? '<div class="card start"><h2>처음 오셨네요</h2><p>가게의 <b>돈 장부</b>와 <b>급여</b>를 한곳에서 관리해요.</p><ol class="steps"><li><a href="#acct/overview"><b>가게 돈 장부</b></a> — 날마다 번 돈과 쓴 돈을 적으면, 얼마 남았는지 바로 보여요.</li><li><a href="#pay/workers"><b>근로자 등록</b></a> → <a href="#pay/grid"><b>근무 기록</b></a> → <a href="#pay/calc"><b>급여 계산</b></a> — 세금과 보험료가 자동으로 계산돼요.</li><li>급여를 저장하면 장부에 <b>인건비</b>로 저절로 들어가요.</li></ol><div class="toolbar"><button class="btn primary" data-sample>연습용 자료로 먼저 구경하기</button></div></div>' : "") +
+      (!workers.length && !DB.txns().length ? '<div class="card start"><h2>처음 오셨네요</h2><p>가게의 <b>돈 장부</b>와 <b>급여</b>를 한곳에서 관리해요.</p><ol class="steps"><li><a href="#acct/overview"><b>가게 돈 장부</b></a> — 날마다 번 돈과 쓴 돈을 적으면, 얼마 남았는지 바로 보여요.</li><li><a href="#pay/workers"><b>근로자 등록</b></a> → <a href="#pay/grid"><b>근무 기록</b></a> → <a href="#pay/calc"><b>급여 계산</b></a> — 세금과 보험료가 자동으로 계산돼요.</li><li>급여를 저장하면 장부에 <b>인건비</b>로 저절로 들어가요.</li></ol><div class="toolbar"><button class="btn primary" data-demo>3개월 예시 자료로 구경하기</button><button class="btn" data-sample>작은 연습용 자료 넣기</button></div><p class="muted small">예시 자료는 식당 사장님이 석 달(2026년 11월 ~ 2027년 1월) 동안 쓴 것처럼 만든 거예요.</p></div>' : "") +
       (menuOn("ledger") ? '<h3 class="sec">' + (+ym.slice(5)) + '월 가게 돈</h3><div class="cards">' +
         '<a class="card stat" href="#acct/overview"><div class="stat-label">들어온 돈</div><div class="stat-value">' + App.won(led.in) + '</div><small class="muted">오늘 ' + App.won(todaySales) + "</small></a>" +
         '<a class="card stat" href="#acct/overview"><div class="stat-label">나간 돈</div><div class="stat-value">' + App.won(led.out) + "</div></a>" +
@@ -77,6 +77,7 @@ App.screen("home", function (el) {
       if (e.target.closest("[data-today]")) App.Attendance.dayEntry(today, App.refresh);
       else if (e.target.closest("[data-close]")) App.LedgerUI.dayClose(today, App.refresh);
       else if (e.target.closest("[data-spend]")) App.LedgerUI.txnModal(null, App.refresh, { kind: "out", date: today });
+      else if (e.target.closest("[data-demo]")) App.loadDemo();
       else if (e.target.closest("[data-sample]")) { DB.addSample(); LG.addSample(); App.toast("연습용 자료를 넣었어요."); App.refresh(); }
     };
 });
