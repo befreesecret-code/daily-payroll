@@ -123,6 +123,7 @@
       }
       closeDrawer(); favList.classList.remove("show");
       window.scrollTo(0, 0);
+      content.parentNode.scrollTop = 0; // 본문 판 안에서 스크롤하므로 그것도 맨 위로
     }
     // 메뉴를 숨기거나 회사 이름이 바뀌었을 때 틀만 다시 그리기
     App.drawMenu = function () { drawTop(); drawSide(); };

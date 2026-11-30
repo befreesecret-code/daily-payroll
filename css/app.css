@@ -21,8 +21,9 @@
   --primary-soft: #e8f2fe;
   --danger: #d70015;
   --ok: #248a3d;
-  --dark: #1d1d1f;
-  --dark2: #232325;
+  --dark: #1f1f21;   /* 바깥 틀: 위 메뉴 */
+  --dark2: #1f1f21;  /* 바깥 틀: 왼쪽 메뉴와 본문 둘레 */
+  --panel-r: 14px;   /* 밝은 본문 판의 모서리 */
   --radius: 12px;   /* 흰 상자의 모서리. 왼쪽 메뉴의 상자(.side-fav)와 같게 맞춘다 */
   --gap: 16px;      /* 왼쪽 메뉴와 본문을 나누는 선에서 상자까지의 거리. 양쪽이 같다 */
   --r-md: 12px;
@@ -36,7 +37,7 @@
 html, body { margin: 0; height: 100%; }
 body {
   font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", "Noto Sans KR", sans-serif;
-  background: var(--bg);
+  background: var(--dark2); /* 본문 판 둘레로 보이는 바탕은 어둡게 */
   color: var(--text);
   font-size: 14.5px;
   line-height: 1.55;
@@ -56,7 +57,7 @@ b, strong { font-weight: 650; }
 .nowrap { white-space: nowrap; }
 .r { text-align: right; }
 .bad-text { color: var(--danger); } .ok-text { color: var(--ok); }
-#app { display: flex; flex-direction: column; min-height: 100vh; }
+#app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 ::selection { background: #b3d7ff; }
 
 /* ───── 맨 위: 큰 메뉴 ───── */
@@ -92,8 +93,8 @@ b, strong { font-weight: 650; }
 .menu-btn { display: none; background: none; border: 0; color: #f5f5f7; font-size: 20px; cursor: pointer; padding: 4px 10px 0 0; }
 
 /* ───── 왼쪽: 세부 메뉴 (어둡게) ───── */
-.shell { display: flex; flex: 1; min-height: 0; }
-.side { width: 232px; flex-shrink: 0; background: var(--dark2); color: #d2d2d7; border-right: 1px solid #000; padding: var(--gap) var(--gap) 0; font-size: 14px; position: sticky; top: 54px; height: calc(100vh - 54px); overflow-y: auto; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: #48484a transparent; }
+.shell { display: flex; flex: 1; min-height: 0; background: var(--dark2); }
+.side { width: 232px; flex-shrink: 0; background: var(--dark2); color: #d2d2d7; padding: var(--gap) var(--gap) 0; font-size: 14px; height: 100%; overflow-y: auto; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: #48484a transparent; }
 .side::-webkit-scrollbar { width: 8px; } .side::-webkit-scrollbar-thumb { background: #48484a; border-radius: 8px; border: 2px solid var(--dark2); }
 .side a { display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin-bottom: 1px; color: #d2d2d7; text-decoration: none; border-radius: 8px; font-weight: 500; transition: background .12s; }
 .side a i[data-ic] { color: #98989d; font-size: 15px; }
@@ -119,16 +120,18 @@ body.side-collapsed .side { display: none; }
 .side-open { display: none; align-items: center; gap: 6px; border: 0; background: #fff; box-shadow: var(--ring); border-radius: var(--r-sm); padding: 7px 12px; cursor: pointer; font-size: 13px; font-weight: 600; white-space: nowrap; }
 body.side-collapsed .side-open { display: inline-flex; }
 
-/* ───── 본문 ───── */
-.main { flex: 1; min-width: 0; }
-.page-head { display: flex; align-items: center; gap: 14px; padding: var(--gap) var(--gap) 0; }
+/* ───── 본문: 어두운 틀 안에 들어앉은 둥근 밝은 판. 윗선은 왼쪽 메뉴의 상자와 같은 높이에서 시작한다 ───── */
+.main { flex: 1; min-width: 0; background: var(--bg); border-radius: var(--panel-r); margin: var(--gap) var(--gap) var(--gap) 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #c7c7cc transparent; }
+.main::-webkit-scrollbar { width: 10px; } .main::-webkit-scrollbar-thumb { background: #c7c7cc; border-radius: 10px; border: 3px solid var(--bg); }
+body.side-collapsed .main { margin-left: var(--gap); }
+.page-head { display: flex; align-items: center; gap: 14px; padding: 22px 26px 0; }
 .page-head h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.25; display: flex; align-items: center; gap: 8px; }
 .crumb { font-size: 12.5px; color: var(--muted); margin-bottom: 2px; }
 .crumb b { color: var(--muted2); font-weight: 500; }
 .star { background: none; border: 0; font-size: 19px; line-height: 1; cursor: pointer; color: #c7c7cc; padding: 4px; border-radius: 8px; display: inline-flex; }
 .star:hover { color: #ff9f0a; background: rgba(0,0,0,.04); }
 .star.on { color: #ff9f0a; }
-.content { padding: 14px var(--gap) 48px; max-width: 1440px; }
+.content { padding: 14px 26px 40px; max-width: 1440px; }
 
 /* 상자 */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 16px; }
@@ -348,7 +351,7 @@ code.formula { display: block; white-space: normal; word-break: break-all; font-
 .slip table { border-collapse: collapse; width: 100%; margin: 4px 0; }
 .slip th, .slip td { border: 1px solid #555; padding: 4px 8px; }
 .slip th { background: #f0f2f5; font-weight: 600; text-align: center; white-space: nowrap; }
-.editor-bar { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; background: rgba(255,255,255,.92); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: var(--ring); border-radius: var(--r-md); padding: 6px; position: sticky; top: 62px; z-index: 5; }
+.editor-bar { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; background: rgba(255,255,255,.92); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: var(--ring); border-radius: var(--r-md); padding: 6px; position: sticky; top: 8px; z-index: 5; }
 .editor-bar button { border: 0; background: none; border-radius: 7px; padding: 6px 9px; cursor: pointer; font-size: 13.5px; font-weight: 500; display: inline-flex; align-items: center; }
 .editor-bar button:hover { background: #ececf0; }
 .editor-bar select { padding: 4px 8px !important; font-size: 13px; }
@@ -395,6 +398,10 @@ i.s2, .hb-track i.s2, .col-bars i.s2 { background: var(--s2); }
 
 /* 휴대폰·좁은 화면 */
 @media (max-width: 860px) {
+  body { background: var(--bg); }
+  #app { height: auto; min-height: 100vh; overflow: visible; }
+  .shell { background: var(--bg); }
+  .main { margin: 0 !important; border-radius: 0; overflow: visible; }
   .menu-btn { display: block; }
   .topnav { flex-wrap: wrap; height: auto; padding: 8px 12px 0; }
   .topnav .logo { height: 36px; margin-right: 8px; }
@@ -403,7 +410,7 @@ i.s2, .hb-track i.s2, .col-bars i.s2 { background: var(--s2); }
   .msearch input, .msearch input:focus { width: 100%; }
   .msearch-list { left: 0; right: 0; width: auto; }
   .mods { order: 5; width: 100%; margin: 8px 0; }
-  .side { position: fixed; top: 0; bottom: 0; left: 0; height: 100vh; z-index: 90; transform: translateX(-100%); transition: transform .2s; display: flex !important; }
+  .side { position: fixed; top: 0; bottom: 0; left: 0; height: 100vh; width: 248px; z-index: 90; transform: translateX(-100%); transition: transform .2s; display: flex !important; }
   .side.open { transform: translateX(0); box-shadow: 4px 0 24px rgba(0,0,0,.35); }
   .overlay.show { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 80; }
   .side-fold, body.side-collapsed .side-open { display: none; }
