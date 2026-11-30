@@ -27,7 +27,7 @@
           const items = g.items.filter(it => !Nav.hidden(it.id));
           if (!items.length) return "";
           const key = m.id + ":" + g.name, shut = closed[key];
-          return '<div class="side-grp' + (shut ? " shut" : "") + '"><button class="side-h" data-grp="' + esc(key) + '"><span>' + esc(g.name) + "</span>" + App.icon(shut ? "right" : "down") + '</button><div class="side-items">' + items.map(it => link(it)).join("") + "</div></div>";
+          return '<div class="side-grp' + (shut ? " shut" : "") + '"><button class="side-h" data-grp="' + esc(key) + '"><span>' + esc(g.name) + "</span>" + App.icon("down") + '</button><div class="side-items"><div>' + items.map(it => link(it)).join("") + "</div></div></div>";
         }).join("");
       } else {
         h += '<div class="side-grp"><div class="side-h"><span>모든 메뉴</span></div><div class="side-items">' + App.MENU.filter(x => x.id !== "home" && Nav.visible(x).length).map(x => '<a href="#' + Nav.lastOf(x) + '">' + App.icon(x.icon) + "" + esc(x.name) + "</a>").join("") + "</div></div>";
@@ -42,7 +42,13 @@
     }
     side.addEventListener("click", e => {
       const g = e.target.closest("[data-grp]");
-      if (g) { const st = Nav.state(); st.closed = st.closed || {}; const k = g.getAttribute("data-grp"); st.closed[k] = !st.closed[k]; Nav.save(st); drawSide(); return; }
+      if (g) {
+        // 다시 그리지 않고 이름표만 바꿔서, 높이가 스르륵 줄어들고 늘어나게 한다
+        const st = Nav.state(); st.closed = st.closed || {}; const k = g.getAttribute("data-grp"); st.closed[k] = !st.closed[k]; Nav.save(st);
+        const grp = g.parentNode; grp.classList.add("folding"); grp.classList.toggle("shut", !!st.closed[k]);
+        clearTimeout(grp._fold); grp._fold = setTimeout(() => grp.classList.remove("folding"), 480);
+        return;
+      }
       if (e.target.closest("#side-fold")) { setCollapsed(true); return; }
       if (e.target.closest("a")) closeDrawer();
     });
@@ -62,6 +68,7 @@
       const on = Nav.toggleFav(cur.id);
       App.toast(on ? "즐겨찾기에 넣었어요. 왼쪽 맨 위에서 바로 열 수 있어요." : "즐겨찾기에서 뺐어요.");
       drawStar(); drawSide();
+      if (on) App.replay($("fav-btn"), "pop");
     });
     $("fav-menu-btn").addEventListener("click", e => {
       e.stopPropagation();
@@ -102,18 +109,56 @@
     });
 
     // ───── 화면 전환 ─────
+    // 고른 것의 바탕(알약)이 앞 자리(r0)에서 지금 자리로 미끄러져 오게 한다
+    function glide(el, r0) {
+      if (!el || !r0 || !App.motion()) return;
+      const r1 = el.getBoundingClientRect();
+      if (!r1.width || Math.abs(r0.top - r1.top) > 600) return;
+      el.style.setProperty("--dx", (r0.left + r0.width / 2 - r1.left - r1.width / 2) + "px");
+      el.style.setProperty("--dy", (r0.top - r1.top) + "px");
+      el.style.setProperty("--sx", r0.width / r1.width);
+      el.classList.add("glide");
+    }
+    const rectOf = (root, q) => { const e = root.querySelector(q); return e ? e.getBoundingClientRect() : null; };
+    const SIDE_ON = ".side-grp:not(.recent) a.on";
+    // 고르는 단추 묶음(.seg): 누른 뒤 화면이 다시 그려져도, 흰 바탕이 앞 단추에서 새 단추로 미끄러진다
+    document.addEventListener("click", e => {
+      const b = e.target.closest ? e.target.closest(".seg button") : null;
+      if (!b || !App.motion()) return;
+      const seg = b.parentNode, old = seg.querySelector("button.on");
+      if (!old || old === b) return;
+      const idx = Array.prototype.indexOf.call(document.querySelectorAll(".seg"), seg), r0 = old.getBoundingClientRect();
+      requestAnimationFrame(() => {
+        const s = seg.isConnected ? seg : document.querySelectorAll(".seg")[idx];
+        const n = s && s.querySelector("button.on");
+        if (n && Math.abs(n.getBoundingClientRect().top - r0.top) < 6) glide(n, r0);
+      });
+    }, true);
+
     function show() {
+      const prev = cur, top0 = rectOf(mods, ".mod.on"), side0 = rectOf(side, SIDE_ON);
       cur = Nav.resolve(location.hash);
+      const moved = !prev || prev.id !== cur.id; // 같은 화면을 다시 그릴 때는 움직이지 않는다
       Nav.visit(cur);
       App.Ledger.syncPayroll(); // 급여대장이 바뀌었으면 장부의 인건비를 맞춘다
       $("page-title").textContent = cur.name;
       $("crumb").innerHTML = cur.id === "home" ? "" : esc(cur.mod.name) + (cur.group && cur.group !== cur.mod.name ? " › " + esc(cur.group) : "") + " › <b>" + esc(cur.name) + "</b>";
       document.title = cur.name + " · 가게 장부·급여";
       drawTop(); drawSide(); drawStar();
+      if (moved && prev) {
+        glide(mods.querySelector(".mod.on"), top0);
+        if (prev.mod.id === cur.mod.id) glide(side.querySelector(SIDE_ON), side0);
+        else { App.replay(side, "side-in"); clearTimeout(side._in); side._in = setTimeout(() => side.classList.remove("side-in"), 700); }
+      }
       // 화면마다 새 상자를 써서, 앞 화면의 동작이 남지 않게 한다
       content.innerHTML = "";
       const box = document.createElement("div");
       content.appendChild(box);
+      if (moved && App.motion()) {
+        // 새 화면이 아래에서 살짝 떠오른다. 끝나면 이름표를 떼서, 그 뒤에 다시 그릴 때는 움직이지 않게 한다
+        box.className = "screen-in"; setTimeout(() => box.classList.remove("screen-in"), 800);
+        App.replay($("crumb").parentNode, "head-in");
+      }
       const render = App.screens[cur.id];
       try {
         if (render) render(box); else box.innerHTML = '<p class="empty">이 화면은 아직 준비 중이에요.</p>';
@@ -139,7 +184,11 @@
     }
     new MutationObserver(smallUnit).observe(content, { childList: true, subtree: true });
 
+    // 처음 열 때는 움직임 없이 자리를 잡고, 그다음부터 움직인다
+    document.documentElement.classList.add("boot");
+    App.applyMotion();
     document.body.classList.toggle("side-collapsed", !!Nav.state().collapsed);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("boot")));
     window.addEventListener("hashchange", show);
     show();
   }

@@ -110,6 +110,13 @@ window.App = (function () {
     toastTimer = setTimeout(() => el.classList.remove("show"), ms || 2500);
   }
 
+  // ───── 부드러운 움직임 ─────
+  // 설정 → 기능 켜고 끄기 → "부드러운 움직임"을 끄면 body 에 no-motion 이 붙고, css/app.css 가 모든 움직임을 멈춘다.
+  function motion() { return !document.body.classList.contains("no-motion"); }
+  function applyMotion() { document.body.classList.toggle("no-motion", App.DB.settings().features.motion === false); }
+  // 같은 움직임을 처음부터 다시 틀기 (이름표를 뗐다가 다시 붙인다)
+  function replay(el, cls) { if (!el || !motion()) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+
   // ───── 작은 창(팝업) ─────
   // modal({ title, body(글자 또는 요소), buttons:[{label, primary, danger, onClick(api)}], wide })
   function modal(opt) {
@@ -122,12 +129,22 @@ window.App = (function () {
       "</div>";
     const body = wrap.querySelector(".modal-body");
     const foot = wrap.querySelector(".modal-foot");
+    let closed = false;
     if (typeof opt.body === "string") body.innerHTML = opt.body; else if (opt.body) body.appendChild(opt.body);
     const api = {
       el: wrap, body: body,
       close() {
+        if (closed) return;
+        closed = true;
         document.removeEventListener("keydown", onKey);
-        wrap.remove();
+        if (motion()) {
+          // 사라지는 동안에는 이름을 바꿔 둔다. 바로 이어서 뜨는 새 창과 헷갈리지 않게, 그리고 뒤 화면을 바로 누를 수 있게.
+          const box = wrap.firstElementChild;
+          wrap.className = "modal-wrap-out";
+          box.className = box.className.replace("modal", "modal-out");
+          if (wrap.contains(document.activeElement)) document.activeElement.blur();
+          setTimeout(() => wrap.remove(), 220);
+        } else wrap.remove();
         if (opt.onClose) opt.onClose();
       }
     };
@@ -240,7 +257,7 @@ window.App = (function () {
   function refresh() { window.dispatchEvent(new Event("hashchange")); }
 
   return {
-    screens, screen, go, store, esc, num, won, dec, toNum, uid, toast, modal, ask, download, print, refresh, loadDemo,
+    screens, screen, go, store, esc, num, won, dec, toNum, uid, toast, modal, ask, download, print, refresh, loadDemo, motion, applyMotion, replay,
     DOW, pad2, ymd, toDate, today, thisMonth, monthDays, addDays, addMonths, dow, weekStartOf, monthLabel, dateLabel, normDate
   };
 })();

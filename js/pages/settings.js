@@ -422,13 +422,15 @@
     const tg = (k, label, memo) => '<label class="switch-row"><input type="checkbox" data-f="' + k + '" ' + (F[k] ? "checked" : "") + "><div><b>" + label + '</b><br><small class="muted">' + memo + "</small></div></label>";
     el.innerHTML = '<div class="card"><h2>기능 켜고 끄기</h2><p class="muted small">쓰지 않는 것은 꺼 두면 화면이 더 간단해져요. 꺼도 적어 둔 내용은 지워지지 않아요.</p>' +
       tg("site", "근무 장소 칸", "근무 기록에 장소를 적는 칸") + tg("memo", "메모 칸", "근무 기록에 메모를 적는 칸") + tg("rate", "그날 단가 칸", "평소와 다른 금액으로 일한 날, 그날만 단가를 바꾸는 칸") +
-      tg("alertMinWage", "최저임금 알림", "시급으로 바꿨을 때 최저임금보다 적으면 알려 줘요") + tg("alertIns", "국민연금·건강보험 알림", "한 달에 정해진 날 수 이상 일한 사람을 알려 줘요") + tg("alertLong", "오래 일한 사람 알림", "같은 사람이 3개월 넘게 이어서 일하면 알려 줘요 (일용직 세금 방식을 쓸 수 없게 될 수 있어요)") + "</div>" +
+      tg("alertMinWage", "최저임금 알림", "시급으로 바꿨을 때 최저임금보다 적으면 알려 줘요") + tg("alertIns", "국민연금·건강보험 알림", "한 달에 정해진 날 수 이상 일한 사람을 알려 줘요") + tg("alertLong", "오래 일한 사람 알림", "같은 사람이 3개월 넘게 이어서 일하면 알려 줘요 (일용직 세금 방식을 쓸 수 없게 될 수 있어요)") +
+      tg("motion", "부드러운 움직임", "버튼, 메뉴, 작은 창, 화면이 바뀔 때 아이폰처럼 스르륵 움직여요. 컴퓨터가 느리거나 움직임이 싫으면 꺼 두세요") + "</div>" +
       '<div class="card"><h2>메뉴 보이기</h2><p class="muted small">쓰지 않는 메뉴는 꺼 두면 위쪽·왼쪽 메뉴와 메뉴 찾기에서 사라져요. 한 묶음을 모두 끄면 그 큰 메뉴도 사라져요. 꺼도 적어 둔 내용은 지워지지 않아요.</p>' +
       App.MENU.filter(m => m.id !== "home" && m.id !== "set").map(m => '<h3>' + esc(m.name) + '</h3><div class="menu-toggles">' + m.groups.map(g => '<div><div class="muted small">' + esc(g.name) + "</div>" + g.items.map(it => '<label class="check"><input type="checkbox" data-menu="' + it.id + '" ' + (F.menu[it.id] === false ? "" : "checked") + "> " + App.icon(it.icon) + " " + esc(it.name) + "</label>").join("") + "</div>").join("") + "</div>").join("") + "</div>";
     el.onchange = e => {
       const f = e.target.getAttribute("data-f"), m = e.target.getAttribute("data-menu");
       if (f) F[f] = e.target.checked; else if (m) F.menu[m] = e.target.checked; else return;
       DB.saveSettings(); App.toast("저장했어요.", 1200);
+      if (f === "motion") App.applyMotion();
       if (m && App.drawMenu) App.drawMenu();
     };
   }

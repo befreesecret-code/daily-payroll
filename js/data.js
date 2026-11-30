@@ -121,6 +121,7 @@ App.DB = (function () {
         alertMinWage: true,
         alertIns: true,
         alertLong: true,
+        motion: true,      // 부드러운 움직임 (버튼·메뉴·작은 창)
         menu: {}           // 메뉴 숨기기: { reports: false } 처럼
       },
       template: DEFAULT_TEMPLATE,
