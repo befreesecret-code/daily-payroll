@@ -29,15 +29,26 @@ App.Ledger = (function () {
     if (t.vat === undefined) t.vat = defaultVat(t);
     return t;
   }
+  // ───── 월 마감: 마감한 달의 기록은 넣거나 고치거나 지울 수 없다 ─────
+  function isLocked(date) { return !!(date && (L().locked || {})[String(date).slice(0, 7)]); }
+  function setLocked(ym, on) { const S = L(); S.locked = S.locked || {}; if (on) S.locked[ym] = true; else delete S.locked[ym]; DB.saveSettings(); }
+  function lockWarn() { App.toast("마감한 달이에요. 고치려면 회계 → 세무사 자료에서 마감을 풀어 주세요.", 4000); }
+
   function add(t, noSave) {
+    if (isLocked(t.date)) { lockWarn(); return null; }
     const x = clean(Object.assign({ id: App.uid("t") }, t));
     DB.txns().push(x);
     if (!noSave) DB.saveTxns();
     return x;
   }
-  function update(t, data) { Object.assign(t, data); clean(t); DB.saveTxns(); return t; }
+  function update(t, data) {
+    if (isLocked(t.date) || (data && data.date && isLocked(data.date))) { lockWarn(); return null; }
+    Object.assign(t, data); clean(t); DB.saveTxns(); return t;
+  }
   function remove(ids) {
     const set = {}; ids.forEach(i => set[i] = 1);
+    const blocked = DB.txns().filter(t => set[t.id] && isLocked(t.date));
+    if (blocked.length) { blocked.forEach(t => delete set[t.id]); lockWarn(); }
     // 급여에서 온 기록을 손으로 지우면, 다시 생기지 않게 급여대장에 표시해 둔다
     DB.txns().forEach(t => {
       if (set[t.id] && t.src && t.src.indexOf("payroll:") === 0) {
@@ -115,12 +126,13 @@ App.Ledger = (function () {
     const keep = [];
     list.forEach(t => {
       if (!t.src || t.src.indexOf("payroll:") !== 0) { keep.push(t); return; }
+      if (isLocked(t.date)) { delete want[t.src]; keep.push(t); return; } // 마감한 달은 건드리지 않는다
       const w = want[t.src];
       if (!w) { changed = true; return; }
       if (t.amount !== w.amount || t.date !== w.date || t.memo !== w.memo) { Object.assign(t, w); clean(t); changed = true; }
       delete want[t.src]; keep.push(t);
     });
-    Object.keys(want).forEach(src => { keep.push(clean(Object.assign({ id: App.uid("t"), src }, want[src]))); changed = true; });
+    Object.keys(want).forEach(src => { if (isLocked(want[src].date)) return; keep.push(clean(Object.assign({ id: App.uid("t"), src }, want[src]))); changed = true; });
     if (changed) DB.setTxns(keep);
     return changed;
   }
@@ -171,6 +183,7 @@ App.Ledger = (function () {
     return DB.recurring().filter(r => r.on !== false).map(r => ({ r, done: !!have[recurSrc(r, ym)] }));
   }
   function applyRecurring(ym) {
+    if (isLocked(ym + "-01")) { lockWarn(); return 0; }
     let n = 0;
     recurStatus(ym).forEach(x => {
       if (x.done) return;
@@ -206,15 +219,16 @@ App.Ledger = (function () {
   function addSample() {
     const ym = App.thisMonth(), last = Math.min(App.monthDays(ym), +App.today().slice(8));
     if (month(ym).some(t => t.src === "sample")) return 0;
+    const sale = (date, amount, method, proof) => { if (!between(date, date).some(t => t.src === "close" && t.method === method)) { add({ date, kind: "in", cat: "c_sales", amount, method, proof, src: "close" }, true); n++; } };
     let n = 0;
     const put = t => { add(Object.assign({ src: "sample" }, t), true); n++; };
     for (let d = 1; d <= last; d++) {
       const date = ym + "-" + App.pad2(d), wd = App.dow(date);
       if (wd === 0) continue;
       const base = 380000 + ((d * 37) % 9) * 45000 + (wd === 6 ? 250000 : 0);
-      put({ date, kind: "in", cat: "c_sales", amount: Math.round(base * 0.25 / 1000) * 1000, method: "현금", proof: "현금영수증" });
-      put({ date, kind: "in", cat: "c_sales", amount: Math.round(base * 0.55 / 1000) * 1000, method: "카드", proof: "카드" });
-      put({ date, kind: "in", cat: "c_sales", amount: Math.round(base * 0.2 / 1000) * 1000, method: "배달앱", proof: "카드" });
+      sale(date, Math.round(base * 0.25 / 1000) * 1000, "현금", "현금영수증");
+      sale(date, Math.round(base * 0.55 / 1000) * 1000, "카드", "카드");
+      sale(date, Math.round(base * 0.2 / 1000) * 1000, "배달앱", "카드");
       if (d % 3 === 1) put({ date, kind: "out", cat: "c_cogs", amount: 310000 + (d % 5) * 40000, method: "계좌이체", party: "한빛식자재", proof: "세금계산서" });
       if (d % 7 === 2) put({ date, kind: "out", cat: "c_supply", amount: 28000 + d * 1000, method: "카드", party: "다이소", proof: "카드" });
     }
@@ -235,6 +249,7 @@ App.Ledger = (function () {
 
   return {
     GOOD_PROOF, cats, cat, catName, fallbackCat, between, month, defaultVat, add, update, remove, summary, vatEstimate,
+    isLocked, setLocked, lockWarn,
     syncPayroll, guessCat, withheld, recurStatus, applyRecurring, partyNames, proofIssues, addSample
   };
 })();

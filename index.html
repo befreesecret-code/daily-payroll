@@ -10,7 +10,7 @@
   <title>가게 장부·급여</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📒</text></svg>">
   <script>
-    // 파일 목록. 새 화면을 만들면 js/pages/ 에 파일을 만들고 여기에 한 줄 추가한다.
+    // 파일 목록. 새 파일을 만들면 여기에 한 줄 추가한다. (메뉴 순서는 js/menu.js 에서 정한다)
     (function () {
       var t = Date.now(); // 매번 새 주소로 불러와서 옛날 파일이 남지 않게 한다
       var css = ["css/app.css"];
@@ -22,6 +22,7 @@
         "js/calc.js",
         "js/xlsx-lite.js",
         "js/ledger.js",
+        "js/menu.js",
         "js/pages/home.js",
         "js/pages/ledger.js",
         "js/pages/workers.js",
@@ -43,24 +44,37 @@
 </head>
 <body>
   <div id="app">
-    <aside class="sidebar" id="sidebar">
-      <div class="brand">
-        <span class="brand-icon">📒</span>
-        <div>
-          <div class="brand-name">가게 장부·급여</div>
-          <div class="brand-ver" id="app-version"></div>
-        </div>
+    <!-- 맨 위: 큰 메뉴 -->
+    <header class="topnav">
+      <button class="menu-btn" id="menu-btn" aria-label="메뉴 열기">☰</button>
+      <a class="logo" href="#home"><span>📒</span><b>가게 장부·급여</b></a>
+      <nav class="mods" id="mods"></nav>
+      <span class="grow"></span>
+      <div class="msearch">
+        <input id="menu-search" placeholder="🔍 메뉴 찾기 ( / )" autocomplete="off" aria-label="메뉴 찾기">
+        <div class="msearch-list" id="menu-search-list"></div>
       </div>
-      <div class="company" id="company-name"></div>
-      <nav class="menu" id="menu"></nav>
-    </aside>
+      <div class="favbox">
+        <button class="top-btn" id="fav-menu-btn">★ 즐겨찾기</button>
+        <div class="fav-list" id="fav-list"></div>
+      </div>
+      <span class="company" id="company-name"></span>
+    </header>
 
-    <div class="main">
-      <header class="topbar">
-        <button class="menu-btn" id="menu-btn" aria-label="메뉴 열기">☰</button>
-        <h1 id="page-title"></h1>
-      </header>
-      <main class="content" id="content"></main>
+    <div class="shell">
+      <!-- 왼쪽: 세부 메뉴 -->
+      <aside class="side" id="sidebar"></aside>
+
+      <div class="main">
+        <div class="page-head">
+          <button class="side-open" id="side-open" title="왼쪽 메뉴 펴기">☰ 메뉴</button>
+          <div>
+            <div class="crumb" id="crumb"></div>
+            <h1><span id="page-title"></span> <button class="star" id="fav-btn" title="즐겨찾기에 넣기·빼기">☆</button></h1>
+          </div>
+        </div>
+        <main class="content" id="content"></main>
+      </div>
     </div>
   </div>
   <div class="overlay" id="overlay"></div>

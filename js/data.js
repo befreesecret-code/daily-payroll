@@ -37,7 +37,7 @@ App.DB = (function () {
       v: 1,
       company: { name: "", bizNo: "", ceo: "", address: "", phone: "" },
       work: {
-        inputMode: "days",   // 출역표에서 먼저 보여줄 것: days(일수) / hours(시간)
+        inputMode: "days",   // 근무표에서 먼저 보여줄 것: days(일수) / hours(시간)
         dayHours: 8,         // 하루 기본 근무시간
         weekStart: 1,        // 한 주의 시작 (1=월요일, 0=일요일)
         sites: [],           // 자주 쓰는 근무 장소
@@ -151,6 +151,8 @@ App.DB = (function () {
         simpleRate: 0.15,     // 간이과세자 업종별 부가가치율
         autoPayroll: true,    // 급여대장을 저장하면 장부에 인건비로 저절로 적기
         goal: 0,              // 한 달 매출 목표
+        cashFloat: 0,         // 거스름돈으로 금고에 늘 두는 현금 (현금 맞추기에 쓴다)
+        locked: {},           // 마감한 달: { "2026-10": true } — 그 달 기록은 고칠 수 없다
         parties: []           // 거래처: { name, bizNo, memo }
       }
     };
@@ -231,6 +233,9 @@ App.DB = (function () {
   function txns() { return load("txns", []); }
   function saveTxns() { return save("txns", cache.txns); }
   function setTxns(list) { cache.txns = list; return saveTxns(); }
+  // 현금 맞추기: { "2026-11-30": { counted(세어 본 돈), expected(장부대로라면) } }
+  function cash() { return load("cash", {}); }
+  function saveCash() { return save("cash", cache.cash); }
   function recurring() { return load("recurring", []); }
   function saveRecurring() { return save("recurring", cache.recurring); }
 
@@ -279,7 +284,7 @@ App.DB = (function () {
   }
 
   // ───── 백업 / 복원 / 지우기 ─────
-  const KEYS = ["settings", "workers", "records", "payrolls", "adjust", "txns", "recurring"];
+  const KEYS = ["settings", "workers", "records", "payrolls", "adjust", "txns", "recurring", "cash"];
   function exportAll() {
     const out = { app: "daily-payroll", version: window.APP_VERSION, date: new Date().toISOString() };
     KEYS.forEach(k => out[k] = store.get(k, null));
@@ -322,7 +327,7 @@ App.DB = (function () {
     workers, saveWorkers, worker, workerByName, addWorker,
     records, saveRecords, recordsBetween, addRecord, removeRecords, cleanRecord, isEmptyRecord,
     payrolls, savePayrolls, adjust, saveAdjust,
-    txns, saveTxns, setTxns, recurring, saveRecurring,
+    txns, saveTxns, setTxns, recurring, saveRecurring, cash, saveCash,
     typeName, payTypeName, field, fieldsOn, constVal, sites,
     depts, dept, deptLabel, deptFind, addDept, inDept,
     exportAll, importAll, clearAll, addSample

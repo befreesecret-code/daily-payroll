@@ -67,7 +67,7 @@
     return '<select data-pid>' + list.map(p => '<option value="' + p.id + '"' + (p.id === st.pid ? " selected" : "") + ">" + esc(p.title) + " (" + p.rows.length + "명, " + p.from + " ~ " + p.to + ")</option>").join("") + "</select>";
   }
   const curPayroll = () => DB.payrolls().filter(p => p.id === st.pid)[0] || null;
-  const noPayroll = '<p class="empty">저장된 급여대장이 없어요. <a href="#payroll">급여 계산</a>에서 <b>급여 확정 저장</b>을 누르면 여기에 나타나요.</p>';
+  const noPayroll = '<p class="empty">저장된 급여대장이 없어요. <a href="#pay/calc">급여 계산</a>에서 <b>급여 확정 저장</b>을 누르면 여기에 나타나요.</p>';
 
   // ───── 1. 급여대장 ─────
   function ledgerTab(el) {
@@ -97,7 +97,7 @@
       else if (e.target.closest("[data-bank]")) {
         const miss = rows.filter(r => !r.worker.account).length;
         App.Xlsx.save("이체목록_" + pr.payDate + tag + ".xlsx", [{ name: "이체", rows: [["은행", "계좌번호", "받는 사람", "금액", "메모"]].concat(rows.filter(r => r.net > 0).map(r => [r.worker.bank || "", r.worker.account || "", r.worker.name, r.net, pr.title])) }]);
-        if (miss) App.toast("계좌번호가 없는 사람이 " + miss + "명 있어요. 설정 → 근로자 항목에서 '은행', '계좌번호'를 켜고 적어 주세요.", 5000);
+        if (miss) App.toast("계좌번호가 없는 사람이 " + miss + "명 있어요. 급여 → 근로자 항목에서 '은행', '계좌번호'를 켜고 적어 주세요.", 5000);
       }
       else if (e.target.closest("[data-print]")) App.print('<div class="print-doc"><h2>' + esc(pr.title) + "</h2><p>" + esc(DB.settings().company.name) + " · " + pr.from + " ~ " + pr.to + " · 급여 주는 날 " + esc(pr.payDate) + (st.dept ? " · " + esc(st.dept === "-" ? "부서 없는 사람" : DB.deptLabel(st.dept)) : "") + "</p>" + App.Payroll.ledgerHtml(L) + (hasDept ? "<h3>부서별 합계</h3>" + App.Payroll.deptSummaryHtml(rows) : "") + "</div>");
       else if (e.target.closest("[data-del]")) App.ask("'" + pr.title + "' 급여대장을 지울까요?\n(근무 기록은 지워지지 않아요)", "지우기", true).then(ok => { if (ok) { const a = DB.payrolls(); a.splice(a.indexOf(pr), 1); DB.savePayrolls(); App.Ledger.syncPayroll(); draw(); } });
@@ -126,7 +126,7 @@
       else if (e.target.matches("[data-ck]")) pick[e.target.getAttribute("data-ck")] = e.target.checked;
     };
     el.onclick = e => {
-      if (e.target.closest("[data-edit]")) { App.setTab("reports", "tpl"); App.refresh(); return; }
+      if (e.target.closest("[data-edit]")) { App.go("base/template"); return; }
       if (e.target.closest("[data-print]")) {
         const pr = curPayroll(), tpl = DB.settings().template;
         const rows = deptRowsOf(pr).filter(x => pick[x.i] !== false).map(x => x.r);
@@ -227,7 +227,7 @@
         "<li><b>" + nm + "월 15일까지</b> — 근로내용확인신고 (근로복지공단 고용·산재보험 토탈서비스)</li>" +
         "<li><b>" + nm + "월 말일까지</b> — 일용근로소득 지급명세서 (국세청 홈택스). 급여를 준 달의 다음 달 말일이에요. 세금이 0원이어도 내야 해요.</li>" +
         "<li><b>" + nm + "월 10일까지</b> — 뗀 세금(원천세) 신고·납부 (홈택스)</li></ul>" +
-        '<span class="small">이 표는 신고할 때 옮겨 적기 쉽게 정리한 것이에요. 실제 신고는 홈택스·토탈서비스에서 직접 하거나 세무사에게 맡겨 주세요. 주민등록번호 칸이 비어 있으면 설정 → 근로자 항목에서 "주민등록번호"를 켜고 적어 주세요.</span></div>' +
+        '<span class="small">이 표는 신고할 때 옮겨 적기 쉽게 정리한 것이에요. 실제 신고는 홈택스·토탈서비스에서 직접 하거나 세무사에게 맡겨 주세요. 주민등록번호 칸이 비어 있으면 급여 → 근로자 항목에서 "주민등록번호"를 켜고 적어 주세요.</span></div>' +
         "<h3>일용직</h3>" + tbl(d.dh, d.daily) + "<h3>프리랜서 (사업소득 3.3%)</h3>" + tbl(d.fh, d.free);
     }
     el.onclick = e => {
@@ -307,17 +307,9 @@
   // 다른 화면에서 "이 급여대장을 보여 줘" 할 때
   App.Reports = { show(pid) { st.pid = pid; st.dept = ""; } };
 
-  App.page({
-    id: "reports", name: "명세서·출력", icon: "🖨️",
-    render(el) {
-      const wrap = f => box => { const d = document.createElement("div"); box.appendChild(d); f(d); };
-      App.tabs(el, "reports", [
-        { id: "ledger", name: "급여대장", render: wrap(ledgerTab) },
-        { id: "slip", name: "급여명세서", render: wrap(slipTab) },
-        { id: "tpl", name: "명세서 양식 고치기", render: wrap(tplTab) },
-        { id: "filing", name: "신고 자료", render: wrap(filingTab) },
-        { id: "sum", name: "집계", render: wrap(sumTab) }
-      ]);
-    }
-  });
+  App.screen("pay/ledger", ledgerTab);
+  App.screen("pay/slips", slipTab);
+  App.screen("base/template", tplTab);
+  App.screen("pay/filing", filingTab);
+  App.screen("pay/summary", sumTab);
 })();

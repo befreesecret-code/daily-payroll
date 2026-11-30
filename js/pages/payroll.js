@@ -81,7 +81,7 @@
         '<div class="two"><div><h4>주는 돈</h4><table class="tbl form-tbl"><tbody>' + lines("pay") + ex("pay") + '</tbody><tfoot><tr><td>지급 합계</td><td class="r"><b data-tot="payTotal"></b></td><td></td></tr></tfoot></table></div>' +
         '<div><h4>떼는 돈</h4><table class="tbl form-tbl"><tbody>' + lines("ded") + ex("ded") + '</tbody><tfoot><tr><td>공제 합계</td><td class="r"><b data-tot="dedTotal"></b></td><td></td></tr></tfoot></table></div></div>' +
         '<p class="net-line">실제 받는 돈 <b data-tot="net"></b></p>' +
-        '<p class="muted small">금액 칸에 숫자를 적으면 그 금액으로 바뀌어요. 칸을 비우면 자동으로 계산해요. 계산식은 설정 → 계산 방법에서 바꿀 수 있어요.</p>' +
+        '<p class="muted small">금액 칸에 숫자를 적으면 그 금액으로 바뀌어요. 칸을 비우면 자동으로 계산해요. 계산식은 기초등록 → 계산 방법에서 바꿀 수 있어요.</p>' +
         "<details><summary>근무 내역 " + r.basic.workDays + '일 보기</summary><div class="table-wrap" style="max-height:220px"><table class="tbl"><thead><tr><th>날짜</th><th>일수</th><th>시간</th><th>금액</th><th>근무 장소</th><th>메모</th></tr></thead><tbody>' +
         r.basic.days.map(d => "<tr><td>" + App.dateLabel(d.date) + "</td><td class='r'>" + (d.days ? App.dec(d.days) : "") + "</td><td class='r'>" + (d.hours ? App.dec(d.hours) : "") + "</td><td class='r'>" + App.num(d.amount) + "</td><td>" + esc(d.sites.join(", ")) + "</td><td>" + esc(d.memos.join(" / ")) + "</td></tr>").join("") + "</tbody></table></div></details>";
       update(r);
@@ -124,7 +124,7 @@
     const body = '<div class="form">' +
       '<label class="row"><span>급여대장 이름</span><input data-title value="' + esc(p.label + " 급여") + '"></label>' +
       '<label class="row"><span>급여 주는 날</span><input type="date" data-pay value="' + App.today() + '"></label></div>' +
-      '<p class="muted small">' + results.length + "명의 급여를 지금 계산된 금액 그대로 저장해요. 저장한 뒤에는 근무 기록이나 설정을 바꿔도 이 급여대장은 바뀌지 않아요. '명세서·출력'에서 명세서를 뽑을 수 있어요.</p>";
+      '<p class="muted small">' + results.length + "명의 급여를 지금 계산된 금액 그대로 저장해요. 저장한 뒤에는 근무 기록이나 설정을 바꿔도 이 급여대장은 바뀌지 않아요. '급여명세서'에서 명세서를 뽑을 수 있어요.</p>";
     App.modal({
       title: "급여 확정 저장", body, buttons: [{ label: "취소" }, {
         label: "저장", primary: true, onClick(m) {
@@ -146,9 +146,7 @@
 
   App.Payroll = { ledger, ledgerHtml, period, deptSummary, deptSummaryHtml, deptSheet, deptOf };
 
-  App.page({
-    id: "payroll", name: "급여 계산", icon: "🧮",
-    render(el) {
+  App.screen("pay/calc", function (el) {
       let results = [], off = {};
       function draw() {
         const p = period();
@@ -182,7 +180,7 @@
             '<div class="table-wrap">' + ledgerHtml(L, { cls: "hover", pre: { head: "넣기", cell: i => '<input type="checkbox" data-inc="' + results[i].worker.id + '" ' + (off[results[i].worker.id] ? "" : "checked") + ">" }, rowAttr: i => 'data-w="' + results[i].worker.id + '"' }) + "</div>" +
             '<p class="muted small">사람을 누르면 계산 과정을 보고, 금액을 고치거나 식대·가불금 같은 것을 더할 수 있어요. 금액이 맞으면 <b>급여 확정 저장</b>을 눌러 급여대장으로 남겨요.</p></div>' +
             (hasDept ? '<div class="card"><h2>부서별 합계</h2>' + deptSummaryHtml(shown) + "</div>" : "")
-            : '<p class="empty">' + esc(p.label) + (st.dept ? " · 고른 부서" : "") + '에는 근무 기록이 없어요. <a href="#attendance">근무 기록</a>을 먼저 적어 주세요.</p>');
+            : '<p class="empty">' + esc(p.label) + (st.dept ? " · 고른 부서" : "") + '에는 근무 기록이 없어요. <a href="#pay/grid">근무표</a>에 근무 기록을 먼저 적어 주세요.</p>');
       }
       el.onclick = e => {
         const t = e.target;
@@ -201,7 +199,7 @@
           if (!list.length) { App.toast("저장할 사람이 없어요."); return; }
           const pp = period();
           if (st.dept) pp.label += " " + (st.dept === "-" ? NO_DEPT : DB.deptLabel(st.dept));
-          confirmSave(list, pp, pr => { App.Reports.show(pr.id); App.setTab("reports", "ledger"); location.hash = "#reports"; }); return;
+          confirmSave(list, pp, pr => { App.Reports.show(pr.id); App.go("pay/ledger"); }); return;
         }
         const tr = t.closest("tr[data-w]");
         if (tr) { const r = results.filter(x => x.worker.id === tr.getAttribute("data-w"))[0]; if (r) detail(r, period(), draw); }
@@ -213,6 +211,5 @@
         if (e.target.matches("[data-inc]")) { off[e.target.getAttribute("data-inc")] = !e.target.checked; draw(); }
       };
       draw();
-    }
   });
 })();

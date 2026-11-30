@@ -28,24 +28,27 @@
 
 ## 구조
 
+화면 틀은 이카운트 ERP 방식이다: **맨 위 큰 메뉴(홈·회계·급여·기초등록·설정) → 왼쪽 세부 메뉴(기초등록·입력·조회·보고서 묶음) → 화면**.
+
 ```
-index.html             화면 뼈대 + 불러올 파일 목록 (새 파일은 여기 목록에 추가)
+index.html             화면 틀(위 메뉴, 왼쪽 메뉴, 제목) + 불러올 파일 목록 (새 파일은 여기 목록에 추가)
 js/version.js          ★ 버전 (고칠 때마다 올리기)
-js/core.js             도우미: App.store, 날짜·숫자, App.modal(작은 창), App.tabs, App.toast, App.print
-js/data.js             App.DB: 설정 기본값(근로자 항목·세율·계산식·명세서 양식), 근로자·근무 기록·급여대장 저장
+js/core.js             도우미: App.store, 날짜·숫자, App.modal(작은 창), App.toast, App.print, App.screen(화면 등록), App.go(화면 이동)
+js/data.js             App.DB: 설정 기본값(근로자 항목·세율·계산식·명세서 양식·장부 항목), 근로자·근무 기록·급여대장·장부 저장
 js/formula.js          App.Formula: 계산식 풀이기 (eval 을 쓰지 않는다)
 js/calc.js             App.Calc: 급여 계산 (기본급 → 지급 항목 → 공제 항목)
 js/xlsx-lite.js        App.Xlsx: 엑셀(.xlsx) 읽기·만들기, 붙여넣은 글자 읽기 (바깥 프로그램 없이 직접 만든 것)
-js/ledger.js           App.Ledger: 장부 계산 (합계, 부가세 어림, 급여→인건비 연결, 항목 알아맞히기, 매달 되풀이)
-js/pages/ledger.js     가게 돈 장부 (한눈에 보기, 적기·목록, 여러 줄 적기, 엑셀 올리기, 달력, 받을 돈·줄 돈, 매달 나가는 돈, 보고서)
-js/pages/home.js       홈 (요약, 알림, 바로 하기)
-js/pages/workers.js    근로자 관리 (빠른 등록, 엑셀 등록)
-js/pages/attendance.js 근무 기록 (출역표, 달력, 전표 입력, 엑셀 올리기, 기록 목록)
-js/pages/payroll.js    급여 계산 (기간 선택, 사람별 고치기, 확정 저장)
-js/pages/reports.js    명세서·출력 (급여대장, 급여명세서, 양식 편집, 신고 자료, 집계)
-js/pages/settings.js   설정 (회사, 장부, 근로자 항목, 부서, 근무 기록, 세율, 계산 방법, 기능 켜고 끄기, 자료 관리)
+js/ledger.js           App.Ledger: 장부 계산 (합계, 부가세 어림, 급여→인건비 연결, 항목 알아맞히기, 매달 되풀이, 월 마감 잠금)
+js/menu.js             ★ App.MENU: 메뉴 지도 (큰 메뉴 → 묶음 → 화면 id·이름·찾기 낱말), App.Nav: 즐겨찾기·메뉴 찾기·최근 메뉴
+js/pages/home.js       홈
+js/pages/ledger.js     회계 화면들 (acct/...)
+js/pages/workers.js    급여 > 근로자 등록 (pay/workers)
+js/pages/attendance.js 급여 > 근무 입력 화면들 (pay/grid, pay/cal, pay/slip, pay/upload, pay/records)
+js/pages/payroll.js    급여 > 급여 계산 (pay/calc)
+js/pages/reports.js    급여대장·급여명세서·신고 자료·부서별 집계 (pay/...), 명세서 양식 (base/template)
+js/pages/settings.js   기초등록·설정 화면들 (base/..., set/...), 장부 항목·거래처 (acct/cats, acct/parties), 근로자 항목·부서 (pay/fields, pay/depts)
 js/update.js           새 버전 자동 감지
-js/main.js             메뉴 만들기, 화면 전환 (#home, #workers ...)
+js/main.js             화면 틀 그리기: 위 메뉴, 왼쪽 메뉴, 즐겨찾기, 메뉴 찾기, 화면 전환
 css/app.css            모양
 docs/조사결과.md        급여: 다른 프로그램 기능·후기·세법 조사 정리
 docs/조사결과-장부.md   장부: 다른 프로그램 기능·후기·장부 규칙 조사, 수익 모델 생각
@@ -61,14 +64,21 @@ docs/조사결과-장부.md   장부: 다른 프로그램 기능·후기·장부
   - `src`: 저절로 만든 기록의 출처. `payroll:<급여대장id>:<부서id>`(급여→인건비, 읽기 전용), `rec:<id>:<달>`(매달 나가는 돈), `close`(매출 마감)
   - 항목은 설정의 `ledger.cats: [{ id, name, kind, acct(간편장부 계정과목), novat, asset, personal, on }]`. `personal` 은 남은 돈 계산에서 뺀다.
   - 화면에는 회계 용어 대신 "들어온 돈 / 나간 돈 / 남은 돈"을 쓴다.
+  - 월 마감: 설정의 `ledger.locked["2026-10"]` 이 켜진 달은 `App.Ledger.add/update/remove` 가 막는다. 새로 넣는 길을 만들 때는 꼭 이 함수들을 거친다.
+  - 현금 맞추기: 저장 키 `cash` = `{ 날짜: { counted, expected } }`, 거스름돈은 설정의 `ledger.cashFloat`.
+- 즐겨찾기는 설정의 `favs`(화면 id 목록, 백업에 들어감). 최근 메뉴·왼쪽 메뉴 접기·큰 메뉴별 마지막 화면은 저장 키 `nav`(그 컴퓨터에만).
+- 메뉴 숨기기는 설정의 `features.menu[화면 id] === false`.
 - 그림표는 `css/app.css` 의 `--s1`(들어온 돈, 파랑) `--s2`(나간 돈, 주황)만 쓴다. 숫자 표가 항상 같이 있어야 한다.
 - 계산식에서 쓰는 이름은 설정의 세율·기준값(`consts`) 이름, 계산 항목 이름, 그리고 `App.Calc.varList()` 에 있는 것들이다.
 
 ## 새 화면 추가 방법
 
-1. `js/pages/<id>.js` 를 만들고 `App.page({ id, name, icon, render: function (el) { ... } })` 를 부른다.
-2. `index.html` 의 `js` 목록에서 `js/update.js` 앞에 한 줄 추가한다. (메뉴 순서 = 목록 순서)
-3. `js/version.js` 버전을 올리고 `main` 에 커밋 & push.
+1. 화면을 그리는 함수를 만들고 `App.screen("<큰메뉴>/<이름>", function (el) { ... })` 로 등록한다. (`el` 은 그 화면만의 빈 상자)
+2. `js/menu.js` 의 `App.MENU` 에서 알맞은 큰 메뉴·묶음에 `{ id, name, icon, desc, keys }` 한 줄을 넣는다. (`keys` 는 메뉴 찾기에서 같이 찾을 낱말)
+   - 메뉴에 없는 화면, 화면이 없는 메뉴가 생기지 않게 한다. 묶음 순서는 이카운트처럼 기초등록 → 입력 → 조회 → 보고서.
+3. 새 파일을 만들었다면 `index.html` 의 `js` 목록에서 `js/update.js` 앞에 넣는다.
+4. 다른 화면으로 보낼 때는 `App.go("pay/ledger")` 또는 `<a href="#pay/ledger">` 를 쓴다.
+5. `js/version.js` 버전을 올리고 `main` 에 커밋 & push.
 
 ## 저장
 

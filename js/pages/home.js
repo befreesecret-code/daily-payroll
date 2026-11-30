@@ -1,9 +1,7 @@
 // 홈: 이번 달 한눈에 보기, 할 일 알림, 바로 가기
-App.page({
-  id: "home", name: "홈", icon: "🏠",
-  render(el) {
+App.screen("home", function (el) {
     const DB = App.DB, Calc = App.Calc, LG = App.Ledger, esc = App.esc, S = DB.settings(), F = S.features;
-    const menuOn = id => (F.menu || {})[id] !== false;
+    const menuOn = id => App.Nav.modOn(id === "ledger" ? "acct" : id);
     LG.syncPayroll();
     const ym = App.thisMonth(), today = App.today();
     const workers = DB.workers(), active = workers.filter(w => w.active !== false);
@@ -23,8 +21,8 @@ App.page({
     const alerts = [];
     if (menuOn("ledger") && DB.txns().length) {
       const rec = LG.recurStatus(ym).filter(x => !x.done);
-      if (rec.length) alerts.push(["🔁", "매달 나가는 돈 <b>" + rec.length + "건</b>을 아직 이번 달 장부에 넣지 않았어요. <a href='#ledger' data-tab='ledger:recur'>넣으러 가기</a>"]);
-      if (late.length) alerts.push(["💸", "받기로 한 날이 지난 외상이 <b>" + late.length + "건</b> (" + App.won(late.reduce((s, t) => s + t.amount, 0)) + ") 있어요. <a href='#ledger' data-tab='ledger:pend'>보러 가기</a>"]);
+      if (rec.length) alerts.push(["🔁", "매달 나가는 돈 <b>" + rec.length + "건</b>을 아직 이번 달 장부에 넣지 않았어요. <a href='#acct/recur'>넣으러 가기</a>"]);
+      if (late.length) alerts.push(["💸", "받기로 한 날이 지난 외상이 <b>" + late.length + "건</b> (" + App.won(late.reduce((s, t) => s + t.amount, 0)) + ") 있어요. <a href='#acct/pend'>보러 가기</a>"]);
       // 세금 신고 기한 (한 달 안에 다가오는 것만)
       const y = +today.slice(0, 4), tt = S.ledger.taxType;
       const due = [];
@@ -38,7 +36,7 @@ App.page({
     if (DB.recordsBetween(prevM + "-01", prevM + "-31").length) {
       if (day <= 10) alerts.push(["📌", "<b>" + mo + "월 10일까지</b> 지난달에 뗀 세금(원천세)을 신고하고 내야 해요."]);
       if (day <= 15) alerts.push(["📌", "<b>" + mo + "월 15일까지</b> 지난달 일용직 근로내용확인신고를 해야 해요."]);
-      alerts.push(["📌", "<b>" + mo + "월 말일까지</b> 지난달 일용근로소득 지급명세서를 내야 해요. <a href='#reports' data-tab='reports:filing'>신고 자료 보기</a>"]);
+      alerts.push(["📌", "<b>" + mo + "월 말일까지</b> 지난달 일용근로소득 지급명세서를 내야 해요. <a href='#pay/filing'>신고 자료 보기</a>"]);
     }
     res.forEach(r => r.warnings.forEach(x => { if (x.level === "warn") alerts.push(["⚠️", "<b>" + esc(r.worker.name) + "</b>: " + esc(x.text)]); }));
     if (F.alertIns) {
@@ -57,22 +55,22 @@ App.page({
     const recent = DB.records().slice(-6).reverse();
 
     el.innerHTML =
-      (!workers.length && !DB.txns().length ? '<div class="card start"><h2>처음 오셨네요 👋</h2><p>가게의 <b>돈 장부</b>와 <b>급여</b>를 한곳에서 관리해요.</p><ol class="steps"><li><a href="#ledger"><b>가게 돈 장부</b></a> — 날마다 번 돈과 쓴 돈을 적으면, 얼마 남았는지 바로 보여요.</li><li><a href="#workers"><b>근로자 등록</b></a> → <a href="#attendance"><b>근무 기록</b></a> → <a href="#payroll"><b>급여 계산</b></a> — 세금과 보험료가 자동으로 계산돼요.</li><li>급여를 저장하면 장부에 <b>인건비</b>로 저절로 들어가요.</li></ol><div class="toolbar"><button class="btn primary" data-sample>연습용 자료로 먼저 구경하기</button></div></div>' : "") +
+      (!workers.length && !DB.txns().length ? '<div class="card start"><h2>처음 오셨네요 👋</h2><p>가게의 <b>돈 장부</b>와 <b>급여</b>를 한곳에서 관리해요.</p><ol class="steps"><li><a href="#acct/overview"><b>가게 돈 장부</b></a> — 날마다 번 돈과 쓴 돈을 적으면, 얼마 남았는지 바로 보여요.</li><li><a href="#pay/workers"><b>근로자 등록</b></a> → <a href="#pay/grid"><b>근무 기록</b></a> → <a href="#pay/calc"><b>급여 계산</b></a> — 세금과 보험료가 자동으로 계산돼요.</li><li>급여를 저장하면 장부에 <b>인건비</b>로 저절로 들어가요.</li></ol><div class="toolbar"><button class="btn primary" data-sample>연습용 자료로 먼저 구경하기</button></div></div>' : "") +
       (menuOn("ledger") ? '<h3 class="sec">📒 ' + (+ym.slice(5)) + '월 가게 돈</h3><div class="cards">' +
-        '<a class="card stat" href="#ledger"><div class="stat-label">들어온 돈</div><div class="stat-value">' + App.won(led.in) + '</div><small class="muted">오늘 ' + App.won(todaySales) + "</small></a>" +
-        '<a class="card stat" href="#ledger"><div class="stat-label">나간 돈</div><div class="stat-value">' + App.won(led.out) + "</div></a>" +
-        '<a class="card stat hl" href="#ledger"><div class="stat-label">남은 돈</div><div class="stat-value">' + App.won(led.profit) + "</div></a>" +
-        '<a class="card stat" href="#ledger"><div class="stat-label">내 돈이 아닌 돈 (떼어 두기)</div><div class="stat-value">' + App.won(notMine) + '</div><small class="muted">부가세 어림 + 급여에서 뗀 세금</small></a>' +
-        (pendAll.recv || pendAll.pay ? '<a class="card stat" href="#ledger" data-tab="ledger:pend"><div class="stat-label">받을 돈 · 줄 돈</div><div class="stat-value small">' + App.won(pendAll.recv) + " · " + App.won(pendAll.pay) + "</div></a>" : "") +
+        '<a class="card stat" href="#acct/overview"><div class="stat-label">들어온 돈</div><div class="stat-value">' + App.won(led.in) + '</div><small class="muted">오늘 ' + App.won(todaySales) + "</small></a>" +
+        '<a class="card stat" href="#acct/overview"><div class="stat-label">나간 돈</div><div class="stat-value">' + App.won(led.out) + "</div></a>" +
+        '<a class="card stat hl" href="#acct/overview"><div class="stat-label">남은 돈</div><div class="stat-value">' + App.won(led.profit) + "</div></a>" +
+        '<a class="card stat" href="#acct/overview"><div class="stat-label">내 돈이 아닌 돈 (떼어 두기)</div><div class="stat-value">' + App.won(notMine) + '</div><small class="muted">부가세 어림 + 급여에서 뗀 세금</small></a>' +
+        (pendAll.recv || pendAll.pay ? '<a class="card stat" href="#acct/pend"><div class="stat-label">받을 돈 · 줄 돈</div><div class="stat-value small">' + App.won(pendAll.recv) + " · " + App.won(pendAll.pay) + "</div></a>" : "") +
         "</div>" : "") +
       '<h3 class="sec">👷 ' + (+ym.slice(5)) + '월 급여</h3><div class="cards">' +
-        '<a class="card stat" href="#workers"><div class="stat-label">일하는 사람</div><div class="stat-value">' + active.length + "명</div></a>" +
-        '<a class="card stat" href="#attendance"><div class="stat-label">' + (+ym.slice(5)) + "월 근무</div><div class='stat-value'>" + res.length + "명 · " + App.dec(res.reduce((s, r) => s + r.basic.workDays, 0)) + "일</div></a>" +
-        '<a class="card stat" href="#payroll"><div class="stat-label">' + (+ym.slice(5)) + "월 줄 돈 (세금 떼기 전)</div><div class='stat-value'>" + App.won(sum("payTotal")) + "</div></a>" +
-        '<a class="card stat hl" href="#payroll"><div class="stat-label">' + (+ym.slice(5)) + "월 실제 줄 돈</div><div class='stat-value'>" + App.won(sum("net")) + "</div></a>" +
-        (unpaid ? '<a class="card stat" href="#reports"><div class="stat-label">아직 안 준 급여</div><div class="stat-value">' + App.won(unpaid) + "</div></a>" : "") +
+        '<a class="card stat" href="#pay/workers"><div class="stat-label">일하는 사람</div><div class="stat-value">' + active.length + "명</div></a>" +
+        '<a class="card stat" href="#pay/grid"><div class="stat-label">' + (+ym.slice(5)) + "월 근무</div><div class='stat-value'>" + res.length + "명 · " + App.dec(res.reduce((s, r) => s + r.basic.workDays, 0)) + "일</div></a>" +
+        '<a class="card stat" href="#pay/calc"><div class="stat-label">' + (+ym.slice(5)) + "월 줄 돈 (세금 떼기 전)</div><div class='stat-value'>" + App.won(sum("payTotal")) + "</div></a>" +
+        '<a class="card stat hl" href="#pay/calc"><div class="stat-label">' + (+ym.slice(5)) + "월 실제 줄 돈</div><div class='stat-value'>" + App.won(sum("net")) + "</div></a>" +
+        (unpaid ? '<a class="card stat" href="#pay/ledger"><div class="stat-label">아직 안 준 급여</div><div class="stat-value">' + App.won(unpaid) + "</div></a>" : "") +
       "</div>" +
-      '<div class="card"><h2>바로 하기</h2><div class="toolbar">' + (menuOn("ledger") ? '<button class="btn primary" data-close>🧾 오늘 매출 마감</button><button class="btn" data-spend>＋ 나간 돈 적기</button>' : "") + '<button class="btn primary" data-today>📅 오늘 근무 적기' + (todayCnt ? " (" + todayCnt + "명 적음)" : "") + '</button><a class="btn" href="#workers">👷 근로자 등록</a><a class="btn" href="#attendance">📋 출역표 열기</a><a class="btn" href="#payroll">🧮 급여 계산</a></div></div>' +
+      '<div class="card"><h2>바로 하기</h2><div class="toolbar">' + (menuOn("ledger") ? '<button class="btn primary" data-close>🧾 오늘 매출 마감</button><button class="btn" data-spend>＋ 나간 돈 적기</button>' : "") + '<button class="btn primary" data-today>📅 오늘 근무 적기' + (todayCnt ? " (" + todayCnt + "명 적음)" : "") + '</button><a class="btn" href="#pay/workers">👷 근로자 등록</a><a class="btn" href="#pay/grid">🗓️ 근무표 열기</a><a class="btn" href="#pay/calc">🧮 급여 계산</a></div></div>' +
       (alerts.length ? '<div class="card"><h2>알려 드려요</h2><ul class="alerts">' + alerts.slice(0, 12).map(a => "<li><span>" + a[0] + "</span><div>" + a[1] + "</div></li>").join("") + "</ul></div>" : "") +
       (recent.length ? '<div class="card"><h2>방금 적은 근무 기록</h2><table class="tbl"><tbody>' + recent.map(r => { const w = DB.worker(r.wid); return "<tr><td>" + App.dateLabel(r.date) + "</td><td>" + esc(w ? w.name : "?") + "</td><td>" + (r.days ? App.dec(r.days) + "일" : "") + (r.hours ? " " + App.dec(r.hours) + "시간" : "") + "</td><td>" + esc(r.site || "") + "</td><td class='muted'>" + esc(r.memo || "") + "</td></tr>"; }).join("") + "</tbody></table></div>" : "");
     el.onclick = e => {
@@ -80,7 +78,5 @@ App.page({
       else if (e.target.closest("[data-close]")) App.LedgerUI.dayClose(today, App.refresh);
       else if (e.target.closest("[data-spend]")) App.LedgerUI.txnModal(null, App.refresh, { kind: "out", date: today });
       else if (e.target.closest("[data-sample]")) { DB.addSample(); LG.addSample(); App.toast("연습용 자료를 넣었어요."); App.refresh(); }
-      const a = e.target.closest("[data-tab]"); if (a) { const t = a.getAttribute("data-tab").split(":"); App.setTab(t[0], t[1]); }
     };
-  }
 });

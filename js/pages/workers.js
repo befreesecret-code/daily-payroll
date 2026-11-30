@@ -79,7 +79,7 @@
         (f.hint ? '<small class="muted">' + esc(f.hint) + "</small>" : "") + "</label>").join("") +
       (isNew ? "" : '<label class="row check"><input type="checkbox" data-active ' + (w.active !== false ? "checked" : "") + "> <span>지금 일하는 사람 (끄면 목록에서 숨겨져요)</span></label>") +
       "</div>" +
-      '<p class="muted small">다른 항목(주민번호, 계좌 등)이 필요하면 <a href="#settings" data-go-fields>설정 → 근로자 항목</a>에서 켜거나 새로 만들 수 있어요.</p>';
+      '<p class="muted small">다른 항목(주민번호, 계좌 등)이 필요하면 <a href="#pay/fields" data-go-fields>급여 → 기초등록 → 근로자 항목</a>에서 켜거나 새로 만들 수 있어요.</p>';
     const buttons = [];
     if (!isNew) buttons.push({
       label: "지우기", danger: true, left: true, onClick(m) {
@@ -111,7 +111,7 @@
     });
     watchNewDept(body);
     const m = App.modal({ title: isNew ? "근로자 등록" : "근로자 고치기", body, buttons });
-    body.addEventListener("click", e => { if (e.target.closest("[data-go-fields]")) { App.setTab("settings", "fields"); m.close(); } });
+    body.addEventListener("click", e => { if (e.target.closest("[data-go-fields]")) m.close(); });
     body.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") m.el.querySelector(".btn.primary").click(); });
   }
 
@@ -186,9 +186,7 @@
 
   App.Workers = { edit, fieldInput, showField, deptOptions, newDept };
 
-  App.page({
-    id: "workers", name: "근로자 관리", icon: "👷",
-    render(el) {
+  App.screen("pay/workers", function (el) {
       const S = DB.settings();
       let q = "", showAll = false, dq = "";
       el.innerHTML =
@@ -228,7 +226,7 @@
         if (!DB.workers().length) { listEl.innerHTML = '<p class="empty">아직 등록된 근로자가 없어요. 위에서 이름과 금액을 적어 보세요.</p>'; return; }
         listEl.innerHTML = '<div class="table-wrap"><table class="tbl hover"><thead><tr>' + fields.map(f => "<th>" + esc(f.label) + "</th>").join("") + "<th>이번 달 근무</th></tr></thead><tbody>" +
           list.map(w => '<tr data-id="' + w.id + '"' + (w.active === false ? ' class="dim"' : "") + ">" + fields.map(f => "<td" + (f.type === "money" ? ' class="r"' : "") + ">" + showField(f, w) + "</td>").join("") + "<td>" + (cnt[w.id] ? Object.keys(cnt[w.id]).length + "일" : "-") + "</td></tr>").join("") +
-          "</tbody></table></div><p class='muted small'>모두 " + list.length + "명. 줄을 누르면 고칠 수 있어요." + (DB.depts().length ? " 부서별 인원과 금액은 '명세서·출력 → 집계'에서 볼 수 있어요." : "") + "</p>";
+          "</tbody></table></div><p class='muted small'>모두 " + list.length + "명. 줄을 누르면 고칠 수 있어요." + (DB.depts().length ? " 부서별 인원과 금액은 '급여 → 부서별 집계'에서 볼 수 있어요." : "") + "</p>";
       }
       function quickAdd() {
         const n = el.querySelector("[data-q-name]"), r = el.querySelector("[data-q-rate]");
@@ -244,7 +242,7 @@
         if (t.closest("[data-q-add]")) quickAdd();
         else if (t.closest("[data-new]")) edit(null, draw);
         else if (t.closest("[data-import]")) importWorkers(draw);
-        else if (t.closest("[data-fields]")) { App.setTab("settings", "fields"); location.hash = "#settings"; }
+        else if (t.closest("[data-fields]")) App.go("pay/fields");
         else if (t.closest("[data-export]")) {
           const fields = DB.fieldsOn();
           App.Xlsx.save("근로자_목록.xlsx", [{ name: "근로자", rows: [fields.map(f => f.label)].concat(DB.workers().map(w => fields.map(f => f.type === "money" || f.type === "number" ? Number(w[f.id]) || 0 : f.type === "wtype" ? DB.typeName(w.type) : f.type === "paytype" ? DB.payTypeName(w.payType) : f.type === "dept" ? DB.deptLabel(w.dept) : (w[f.id] || "")))) }]);
@@ -259,6 +257,5 @@
       el.querySelector("[data-dq]").addEventListener("change", e => { dq = e.target.value; draw(); });
       watchNewDept(el.querySelector(".quick-add"));
       draw();
-    }
   });
 })();

@@ -1,10 +1,11 @@
-// 설정: 회사 정보, 근로자 항목, 근무 기록, 세율·기준값, 계산 방법(식), 기능 켜고 끄기, 자료 관리
+// 기초등록·설정 화면들: 회사 정보, 장부 설정·항목·거래처, 근로자 항목, 부서, 근무 설정, 세율·기준값, 계산 방법(식), 메뉴·기능 켜고 끄기, 자료 관리
+// 어떤 화면이 어느 메뉴에 들어가는지는 js/menu.js, 등록은 이 파일 맨 아래 App.screen(...)
 (function () {
   const DB = App.DB, Calc = App.Calc, esc = App.esc;
   const saved = () => { DB.saveSettings(); App.toast("저장했어요.", 1200); };
   const move = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; const t = arr[i]; arr[i] = arr[j]; arr[j] = t; };
   const TYPES = { text: "글자", number: "숫자", money: "금액", date: "날짜", select: "고르기" };
-  const FIXED = { dept: "부서 고르기 (설정 → 부서)" };
+  const FIXED = { dept: "부서 고르기 (급여 → 부서 등록)" };
 
   // ───── 회사 정보 ─────
   function companyTab(el) {
@@ -141,7 +142,8 @@
   }
 
   // ───── 장부 ─────
-  function ledgerTab(el) {
+  // part: "basic"(장부 설정) / "cats"(장부 항목) / "parties"(거래처 등록)
+  function ledgerTab(el, part) {
     const S = DB.settings(), G = S.ledger;
     const RATES = [[0.15, "소매업, 음식점 (15%)"], [0.2, "제조업, 농·임·어업 (20%)"], [0.25, "숙박업 (25%)"], [0.3, "건설업, 운수업, 정보통신업, 그 밖의 서비스업 (30%)"], [0.4, "전문 서비스, 임대업, 금융 관련 (40%)"]];
     function editCat(c) {
@@ -167,17 +169,21 @@
       const used = {}; DB.txns().forEach(t => used[t.cat] = (used[t.cat] || 0) + 1);
       const catTbl = kind => '<div class="table-wrap"><table class="tbl"><thead><tr><th>쓰기</th><th>항목</th><th>세무사에게 보낼 때 이름</th><th>적은 횟수</th><th>순서</th><th></th></tr></thead><tbody>' +
         G.cats.map((c, i) => c.kind !== kind ? "" : '<tr data-i="' + i + '" class="' + (c.on === false ? "dim" : "") + '"><td><input type="checkbox" data-on ' + (c.on !== false ? "checked" : "") + "></td><td><b>" + esc(c.name) + "</b>" + (c.personal ? ' <span class="tag">개인 돈</span>' : "") + (c.asset ? ' <span class="tag">장비</span>' : "") + (c.custom ? ' <span class="tag blue">내가 만든 항목</span>' : "") + "</td><td>" + esc(c.acct || "") + "</td><td class='r'>" + (used[c.id] || 0) + '</td><td class="nowrap"><button class="btn icon mini" data-up>▲</button><button class="btn icon mini" data-down>▼</button></td><td><button class="btn small" data-edit>고치기</button>' + (c.custom ? ' <button class="btn small danger" data-del>지우기</button>' : "") + "</td></tr>").join("") + "</tbody></table></div>";
-      el.innerHTML = '<div class="card"><h2>장부 기본 설정</h2><div class="form">' +
+      if (part === "basic") el.innerHTML =
+'<div class="card"><h2>장부 기본 설정</h2><div class="form">' +
         '<label class="row"><span>사업 종류 (부가세)</span><select data-k="taxType"><option value="general"' + (G.taxType === "general" ? " selected" : "") + '>일반과세자</option><option value="simple"' + (G.taxType === "simple" ? " selected" : "") + '>간이과세자</option><option value="free"' + (G.taxType === "free" ? " selected" : "") + '>면세사업자</option></select><small class="muted">사업자등록증에 적혀 있어요. 부가세 어림 계산에 써요.</small></label>' +
         (G.taxType === "simple" ? '<label class="row"><span>간이과세자 업종</span><select data-k="simpleRate">' + RATES.map(r => '<option value="' + r[0] + '"' + (Number(G.simpleRate) === r[0] ? " selected" : "") + ">" + r[1] + "</option>").join("") + "</select></label>" : "") +
         '<label class="row"><span>한 달 매출 목표</span><input class="num" data-k="goal" value="' + (G.goal ? App.num(G.goal) : "") + '" placeholder="비워 두면 안 보여요"></label>' +
         '<label class="row"><span>결제 방법</span><input data-k="methods" value="' + esc(G.methods.join(", ")) + '"><small class="muted">쉼표로 나눠 적어요.</small></label>' +
         '<label class="row"><span>매출 마감에 나오는 칸</span><input data-k="salesMethods" value="' + esc(G.salesMethods.join(", ")) + '"><small class="muted">하루 매출을 결제 방법별로 적는 칸이에요. 위 "결제 방법"에 있는 것 중에서 골라 적어요.</small></label>' +
-        '<label class="row check"><input type="checkbox" data-k="autoPayroll" ' + (G.autoPayroll ? "checked" : "") + '> <span>급여대장을 저장하면 장부에 "인건비"로 저절로 적기</span></label></div></div>' +
+        '<label class="row"><span>거스름돈으로 늘 두는 현금</span><input class="num" data-k="cashFloat" value="' + (G.cashFloat ? App.num(G.cashFloat) : "") + '" placeholder="0"><small class="muted">매출 마감에서 "현금 맞추기"를 할 때 써요. 금고에 늘 넣어 두는 돈이에요.</small></label>' +
+        '<label class="row check"><input type="checkbox" data-k="autoPayroll" ' + (G.autoPayroll ? "checked" : "") + '> <span>급여대장을 저장하면 장부에 "인건비"로 저절로 적기</span></label></div></div>';
+      else if (part === "cats") el.innerHTML =
         '<div class="card"><h2>들어온 돈 항목</h2>' + catTbl("in") + "<h2 style='margin-top:18px'>나간 돈 항목</h2>" + catTbl("out") +
         '<div class="toolbar"><button class="btn primary" data-add>+ 항목 새로 만들기</button><span class="grow"></span><button class="btn danger" data-reset>처음 항목으로 되돌리기</button></div>' +
-        '<p class="muted small">안 쓰는 항목은 "쓰기"를 꺼 두면 고르는 목록에서 사라져요. 이미 적은 기록은 그대로 남아요.</p></div>' +
-        '<div class="card"><h2>거래처</h2><p class="muted small">자주 거래하는 곳을 적어 두면 장부를 적을 때 골라 넣을 수 있어요. 장부에 적은 거래처는 여기 없어도 저절로 목록에 나와요.</p>' +
+        '<p class="muted small">안 쓰는 항목은 "쓰기"를 꺼 두면 고르는 목록에서 사라져요. 이미 적은 기록은 그대로 남아요.</p></div>';
+      else el.innerHTML =
+        '<div class="card"><h2>거래처</h2><p class="muted small">자주 거래하는 곳을 적어 두면 장부를 적을 때 골라 넣을 수 있어요. 장부에 적은 거래처는 여기 없어도 저절로 목록에 나와요. 사업자등록번호는 거래 내역서에 함께 찍혀요.</p>' +
         '<table class="tbl form-tbl"><thead><tr><th>거래처 이름</th><th>사업자등록번호</th><th>메모</th><th></th></tr></thead><tbody>' +
         (G.parties || []).map((p, i) => '<tr data-p="' + i + '"><td><input data-pk="name" value="' + esc(p.name) + '"></td><td><input data-pk="bizNo" value="' + esc(p.bizNo || "") + '" placeholder="000-00-00000"></td><td><input data-pk="memo" value="' + esc(p.memo || "") + '"></td><td><button class="btn small danger" data-pdel>지우기</button></td></tr>').join("") +
         '</tbody></table><div class="toolbar"><button class="btn" data-padd>+ 거래처 추가</button></div></div>';
@@ -187,6 +193,7 @@
       if (k === "taxType") { G.taxType = t.value; saved(); draw(); return; }
       if (k === "simpleRate") G.simpleRate = Number(t.value);
       else if (k === "goal") G.goal = App.toNum(t.value) || 0;
+      else if (k === "cashFloat") G.cashFloat = App.toNum(t.value) || 0;
       else if (k === "methods" || k === "salesMethods") { const a = t.value.split(",").map(x => x.trim()).filter(Boolean); if (!a.length) { App.toast("하나 이상 적어 주세요."); draw(); return; } G[k] = a; }
       else if (k === "autoPayroll") { G.autoPayroll = t.checked; DB.saveSettings(); App.Ledger.syncPayroll(); }
       else if (t.matches("[data-on]")) { G.cats[+t.closest("tr").getAttribute("data-i")].on = t.checked; saved(); draw(); return; }
@@ -223,14 +230,14 @@
     const S = DB.settings(), W = S.work;
     function draw() {
       el.innerHTML = '<div class="card"><h2>근무 기록</h2><div class="form">' +
-        '<label class="row"><span>출역표를 열면 먼저 보일 것</span><select data-k="inputMode"><option value="days"' + (W.inputMode === "days" ? " selected" : "") + '>일수 (1, 0.5 …)</option><option value="hours"' + (W.inputMode === "hours" ? " selected" : "") + ">시간 (8, 4 …)</option></select></label>" +
+        '<label class="row"><span>근무표를 열면 먼저 보일 것</span><select data-k="inputMode"><option value="days"' + (W.inputMode === "days" ? " selected" : "") + '>일수 (1, 0.5 …)</option><option value="hours"' + (W.inputMode === "hours" ? " selected" : "") + ">시간 (8, 4 …)</option></select></label>" +
         '<label class="row"><span>하루 기본 근무시간</span><input class="num" data-k="dayHours" value="' + W.dayHours + '"><small class="muted">일급인 사람에게 시간만 적었을 때, 시급인 사람에게 일수만 적었을 때 이 값으로 바꿔 계산해요.</small></label>' +
-        '<label class="row"><span>한 번 눌러 넣는 일수</span><input data-k="quick" value="' + esc((W.quick || [1, 0.5, 1.5]).join(", ")) + '"><small class="muted">출역표의 "한 번 눌러 넣기" 버튼에 나와요. 쉼표로 나눠 적어요. (예: 1, 0.5, 1.5, 2)</small></label>' +
+        '<label class="row"><span>한 번 눌러 넣는 일수</span><input data-k="quick" value="' + esc((W.quick || [1, 0.5, 1.5]).join(", ")) + '"><small class="muted">근무표의 "한 번 눌러 넣기" 버튼에 나와요. 쉼표로 나눠 적어요. (예: 1, 0.5, 1.5, 2)</small></label>' +
         '<label class="row"><span>한 주의 시작</span><select data-k="weekStart"><option value="1"' + (W.weekStart ? " selected" : "") + '>월요일</option><option value="0"' + (!W.weekStart ? " selected" : "") + ">일요일</option></select></label>" +
         '<label class="row"><span>자주 가는 근무 장소</span><textarea data-k="sites" rows="4" placeholder="한 줄에 하나씩 적어요">' + esc(W.sites.join("\n")) + "</textarea><small class='muted'>장소 칸에서 골라 넣을 수 있어요.</small></label>" +
         '<label class="row"><span>새 근로자의 기본 구분</span><select data-k="defaultType">' + S.types.map(t => '<option value="' + t.id + '"' + (W.defaultType === t.id ? " selected" : "") + ">" + esc(t.name) + "</option>").join("") + "</select></label>" +
         '<label class="row"><span>새 근로자의 기본 급여 형태</span><select data-k="defaultPayType">' + DB.PAY_TYPES.map(t => '<option value="' + t.id + '"' + (W.defaultPayType === t.id ? " selected" : "") + ">" + t.name + "</option>").join("") + "</select></label></div></div>" +
-        '<div class="card"><h2>근로자 구분</h2><p class="muted small">구분에 따라 떼는 세금이 달라져요. (어떤 구분에 어떤 세금을 뗄지는 "계산 방법"에서 정해요)</p>' +
+        '<div class="card"><h2>근로자 구분</h2><p class="muted small">구분에 따라 떼는 세금이 달라져요. (어떤 구분에 어떤 세금을 뗄지는 기초등록 → 계산 방법에서 정해요)</p>' +
         '<table class="tbl"><tbody>' + S.types.map((t, i) => '<tr data-i="' + i + '"><td><input data-tname value="' + esc(t.name) + '"></td><td>' + (["daily", "free", "etc"].indexOf(t.id) >= 0 ? '<span class="tag">기본</span>' : '<button class="btn small danger" data-tdel>지우기</button>') + "</td></tr>").join("") + '</tbody></table><div class="toolbar"><button class="btn" data-tadd>+ 구분 새로 만들기</button></div></div>';
     }
     el.onchange = e => {
@@ -392,8 +399,8 @@
     el.innerHTML = '<div class="card"><h2>기능 켜고 끄기</h2><p class="muted small">쓰지 않는 것은 꺼 두면 화면이 더 간단해져요. 꺼도 적어 둔 내용은 지워지지 않아요.</p>' +
       tg("site", "근무 장소 칸", "근무 기록에 장소를 적는 칸") + tg("memo", "메모 칸", "근무 기록에 메모를 적는 칸") + tg("rate", "그날 단가 칸", "평소와 다른 금액으로 일한 날, 그날만 단가를 바꾸는 칸") +
       tg("alertMinWage", "최저임금 알림", "시급으로 바꿨을 때 최저임금보다 적으면 알려 줘요") + tg("alertIns", "국민연금·건강보험 알림", "한 달에 정해진 날 수 이상 일한 사람을 알려 줘요") + tg("alertLong", "오래 일한 사람 알림", "같은 사람이 3개월 넘게 이어서 일하면 알려 줘요 (일용직 세금 방식을 쓸 수 없게 될 수 있어요)") + "</div>" +
-      '<div class="card"><h2>메뉴 보이기</h2><p class="muted small">쓰지 않는 메뉴는 숨길 수 있어요.</p>' +
-      App.pages.filter(p => p.id !== "home" && p.id !== "settings").map(p => '<label class="switch-row"><input type="checkbox" data-menu="' + p.id + '" ' + (F.menu[p.id] === false ? "" : "checked") + "><div><b>" + p.icon + " " + esc(p.name) + "</b></div></label>").join("") + "</div>";
+      '<div class="card"><h2>메뉴 보이기</h2><p class="muted small">쓰지 않는 메뉴는 꺼 두면 위쪽·왼쪽 메뉴와 메뉴 찾기에서 사라져요. 한 묶음을 모두 끄면 그 큰 메뉴도 사라져요. 꺼도 적어 둔 내용은 지워지지 않아요.</p>' +
+      App.MENU.filter(m => m.id !== "home" && m.id !== "set").map(m => '<h3>' + esc(m.name) + '</h3><div class="menu-toggles">' + m.groups.map(g => '<div><div class="muted small">' + esc(g.name) + "</div>" + g.items.map(it => '<label class="check"><input type="checkbox" data-menu="' + it.id + '" ' + (F.menu[it.id] === false ? "" : "checked") + "> " + it.icon + " " + esc(it.name) + "</label>").join("") + "</div>").join("") + "</div>").join("") + "</div>";
     el.onchange = e => {
       const f = e.target.getAttribute("data-f"), m = e.target.getAttribute("data-menu");
       if (f) F[f] = e.target.checked; else if (m) F.menu[m] = e.target.checked; else return;
@@ -429,21 +436,15 @@
     };
   }
 
-  App.page({
-    id: "settings", name: "설정", icon: "⚙️",
-    render(el) {
-      const wrap = f => box => { const d = document.createElement("div"); box.appendChild(d); f(d); };
-      App.tabs(el, "settings", [
-        { id: "company", name: "회사 정보", render: wrap(companyTab) },
-        { id: "ledger", name: "장부", render: wrap(ledgerTab) },
-        { id: "fields", name: "근로자 항목", render: wrap(fieldsTab) },
-        { id: "depts", name: "부서", render: wrap(deptsTab) },
-        { id: "work", name: "근무 기록", render: wrap(workTab) },
-        { id: "consts", name: "세율·기준값", render: wrap(constsTab) },
-        { id: "items", name: "계산 방법", render: wrap(itemsTab) },
-        { id: "feat", name: "기능 켜고 끄기", render: wrap(featTab) },
-        { id: "data", name: "자료 관리", render: wrap(dataTab) }
-      ]);
-    }
-  });
+  App.screen("base/company", companyTab);
+  App.screen("base/consts", constsTab);
+  App.screen("base/items", itemsTab);
+  App.screen("acct/cats", el => ledgerTab(el, "cats"));
+  App.screen("acct/parties", el => ledgerTab(el, "parties"));
+  App.screen("pay/fields", fieldsTab);
+  App.screen("pay/depts", deptsTab);
+  App.screen("set/ledger", el => ledgerTab(el, "basic"));
+  App.screen("set/work", workTab);
+  App.screen("set/features", featTab);
+  App.screen("set/data", dataTab);
 })();

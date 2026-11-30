@@ -132,7 +132,7 @@ App.Calc = (function () {
     if (feat.alertMinWage && min && hourly > 0 && hourly < min) {
       warnings.push({ level: "warn", text: "시급으로 바꾸면 " + App.won(hourly) + "이에요. 최저임금(" + App.won(min) + ")보다 적어요." });
     }
-    if (!(Number(w.rate) > 0) && !b.days.some(d => d.amount > 0)) warnings.push({ level: "warn", text: "단가(금액)가 0원이에요. 근로자 관리에서 금액을 적어 주세요." });
+    if (!(Number(w.rate) > 0) && !b.days.some(d => d.amount > 0)) warnings.push({ level: "warn", text: "단가(금액)가 0원이에요. 급여 → 근로자 등록에서 금액을 적어 주세요." });
     if (feat.alertIns && w.type === "daily" && ins === "자동" && vars.보험적용) {
       warnings.push({ level: "info", text: b.workDays + "일 일해서 국민연금·건강보험을 뗐어요. (기준: " + vars.보험기준일수 + "일 이상)" });
     }

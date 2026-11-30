@@ -1,4 +1,4 @@
-// 근무 기록: 출역표(엑셀 같은 월 표), 달력, 전표 입력, 엑셀 올리기, 기록 목록
+// 급여 > 근무 입력 화면들: 근무표(엑셀 같은 월 표), 달력, 전표 입력, 엑셀 올리기, 기록 목록
 (function () {
   const DB = App.DB, Calc = App.Calc, esc = App.esc;
   const st = { ym: App.thisMonth(), mode: null, quick: "", calWorker: "", onlyWorked: false, slip: null, dept: "" };
@@ -111,7 +111,7 @@
       '<div class="table-wrap" style="max-height:55vh"><table class="tbl form-tbl"><thead><tr><th>이름</th><th>일수</th><th>시간</th>' + (F.site ? "<th>근무 장소</th>" : "") + (F.memo ? "<th>메모</th>" : "") + "</tr></thead><tbody>" +
       ws.map(w => {
         const rs = recsOf(w.id, date), r = rs[0] || {};
-        if (rs.length > 1) return '<tr><td>' + esc(w.name) + '</td><td colspan="4" class="muted">기록이 ' + rs.length + "건 있어요. 출역표에서 '선택한 칸 자세히'로 고쳐 주세요.</td></tr>";
+        if (rs.length > 1) return '<tr><td>' + esc(w.name) + '</td><td colspan="4" class="muted">기록이 ' + rs.length + "건 있어요. 근무표에서 '선택한 칸 자세히'로 고쳐 주세요.</td></tr>";
         return '<tr data-w="' + w.id + '"><td>' + esc(w.name) + ' <small class="muted">' + DB.payTypeName(w.payType) + "</small></td>" +
           '<td><input class="num w60" data-k="days" inputmode="decimal" value="' + (r.days || "") + '"></td>' +
           '<td><input class="num w60" data-k="hours" inputmode="decimal" value="' + (r.hours || "") + '"></td>' +
@@ -147,7 +147,7 @@
     });
   }
 
-  // ───── 1. 출역표 ─────
+  // ───── 1. 근무표 ─────
   function gridTab(el) {
     const S = DB.settings();
     if (!st.mode) st.mode = S.work.inputMode || "days";
@@ -187,7 +187,7 @@
           '<label class="check"><input type="checkbox" data-only ' + (st.onlyWorked ? "checked" : "") + "> 이 달에 일한 사람만</label>" + deptSelect() +
         "</div>" +
         (ws.length ? '<div class="table-wrap grid-wrap"><table class="grid"><thead>' + head + "</thead><tbody>" + body + '</tbody><tfoot><tr><td class="sticky-col">합계</td>' + Array.from({ length: n }, (_, i) => '<td class="tot" data-c="' + ym + "-" + App.pad2(i + 1) + '"></td>').join("") + '<td></td><td class="tot" data-g="days"></td><td class="tot" data-g="hours"></td><td class="tot r" data-g="amt"></td></tr></tfoot></table></div>'
-          : '<p class="empty">표에 보여줄 근로자가 없어요. <a href="#workers">근로자 관리</a>에서 먼저 등록해 주세요.</p>') +
+          : '<p class="empty">표에 보여줄 근로자가 없어요. <a href="#pay/workers">근로자 등록</a>에서 먼저 등록해 주세요.</p>') +
         '<p class="muted small">칸에 숫자를 적으면 바로 저장돼요. 화살표 키로 옆 칸으로 움직여요. 날짜(맨 윗줄)를 누르면 그날 치를 한꺼번에 적을 수 있어요. 점(●)이 있는 칸은 장소나 메모가 있는 칸이에요.</p>';
       totals();
     }
@@ -303,7 +303,7 @@
         const b = Calc.basic(w, all, DB.settings());
         row.push(b.workDays, b.sumDays, b.sumHours, b.amount); rows.push(row);
       });
-      App.Xlsx.save("출역표_" + ym + "_" + (st.mode === "days" ? "일수" : "시간") + ".xlsx", [{ name: ym, rows, widths: [14, 12].concat(Array(n).fill(5)) }]);
+      App.Xlsx.save("근무표_" + ym + "_" + (st.mode === "days" ? "일수" : "시간") + ".xlsx", [{ name: ym, rows, widths: [14, 12].concat(Array(n).fill(5)) }]);
     }
     draw();
   }
@@ -538,7 +538,7 @@
         DB.saveRecords();
         App.toast(ok.length + "줄을 올렸어요.");
         if (ok.length) st.ym = ok[0].date.slice(0, 7);
-        el.querySelector("textarea").value = ""; el.querySelector("input[type=file]").value = ""; lastRows = []; prev.innerHTML = '<p class="ok-box">' + ok.length + "줄을 올렸어요. '출역표'나 '기록 목록'에서 볼 수 있어요.</p>";
+        el.querySelector("textarea").value = ""; el.querySelector("input[type=file]").value = ""; lastRows = []; prev.innerHTML = '<p class="ok-box">' + ok.length + "줄을 올렸어요. '근무표'나 '근무 기록 목록'에서 볼 수 있어요.</p>";
       }
     };
     el.onchange = e => {
@@ -602,18 +602,9 @@
 
   App.Attendance = { dayEntry, dayDetail };
 
-  App.page({
-    id: "attendance", name: "근무 기록", icon: "📅",
-    render(el) {
-      // 탭마다 새 상자를 써서 앞 탭의 동작이 남지 않게 한다
-      const wrap = f => box => { const d = document.createElement("div"); box.appendChild(d); f(d); };
-      App.tabs(el, "attendance", [
-        { id: "grid", name: "출역표 (월 표)", render: wrap(gridTab) },
-        { id: "cal", name: "달력", render: wrap(calTab) },
-        { id: "slip", name: "전표 입력", render: wrap(slipTab) },
-        { id: "upload", name: "엑셀 올리기", render: wrap(uploadTab) },
-        { id: "list", name: "기록 목록", render: wrap(listTab) }
-      ]);
-    }
-  });
+  App.screen("pay/grid", gridTab);
+  App.screen("pay/cal", calTab);
+  App.screen("pay/slip", slipTab);
+  App.screen("pay/upload", uploadTab);
+  App.screen("pay/records", listTab);
 })();

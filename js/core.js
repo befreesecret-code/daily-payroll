@@ -1,9 +1,11 @@
 // 모든 화면이 같이 쓰는 도우미
 window.App = (function () {
-  const pages = [];
-
-  // 화면 등록. js/pages/*.js 에서 App.page({...}) 로 부른다.
-  function page(def) { pages.push(def); }
+  // 화면 등록. js/pages/*.js 에서 App.screen("acct/list", 그리는함수) 로 부른다.
+  // 어떤 화면이 어느 메뉴에 들어가는지는 js/menu.js 에 있다.
+  const screens = {};
+  function screen(id, render) { screens[id] = render; }
+  // 다른 화면으로 가기. 같은 화면이면 다시 그린다.
+  function go(id) { if (location.hash === "#" + id) refresh(); else location.hash = "#" + id; }
 
   // ───── 저장 (지금은 이 컴퓨터의 브라우저 안에만 저장된다) ─────
   const PREFIX = "daily-payroll:";
@@ -176,28 +178,6 @@ window.App = (function () {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
-  // ───── 탭 (한 화면 안의 작은 메뉴) ─────
-  const tabMemo = {};
-  function tabs(el, key, list) {
-    let cur = tabMemo[key] || list[0].id;
-    if (!list.some(t => t.id === cur)) cur = list[0].id;
-    el.innerHTML = '<div class="tabs"></div><div class="tab-body"></div>';
-    const bar = el.firstChild, body = el.lastChild;
-    function draw() {
-      bar.innerHTML = list.map(t => '<button class="tab' + (t.id === cur ? " active" : "") + '" data-id="' + t.id + '">' + esc(t.name) + "</button>").join("");
-      body.innerHTML = "";
-      list.filter(t => t.id === cur)[0].render(body);
-    }
-    bar.addEventListener("click", e => {
-      const b = e.target.closest(".tab");
-      if (!b) return;
-      cur = b.getAttribute("data-id"); tabMemo[key] = cur; draw();
-    });
-    draw();
-    return { show(id) { cur = id; tabMemo[key] = id; draw(); }, redraw: draw };
-  }
-  function setTab(key, id) { tabMemo[key] = id; }
-
   // ───── 인쇄 ─────
   function print(html) {
     let area = document.getElementById("print-area");
@@ -223,11 +203,22 @@ window.App = (function () {
     document.addEventListener("scroll", hide, true);
   })();
 
+  // ───── 숫자 칸에서 + 키를 누르면 000 이 한 번에 들어간다 (이카운트 방식) ─────
+  document.addEventListener("keydown", e => {
+    const t = e.target;
+    if (e.key !== "+" || !t || t.tagName !== "INPUT" || !t.classList.contains("num") || t.readOnly) return;
+    e.preventDefault();
+    const a = t.selectionStart === null ? t.value.length : t.selectionStart, b = t.selectionEnd === null ? a : t.selectionEnd;
+    t.value = t.value.slice(0, a) + "000" + t.value.slice(b);
+    try { t.setSelectionRange(a + 3, a + 3); } catch (err) {}
+    t.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
   // 지금 화면 다시 그리기
   function refresh() { window.dispatchEvent(new Event("hashchange")); }
 
   return {
-    pages, page, store, esc, num, won, dec, toNum, uid, toast, modal, ask, download, tabs, setTab, print, refresh,
+    screens, screen, go, store, esc, num, won, dec, toNum, uid, toast, modal, ask, download, print, refresh,
     DOW, pad2, ymd, toDate, today, thisMonth, monthDays, addDays, addMonths, dow, weekStartOf, monthLabel, dateLabel, normDate
   };
 })();

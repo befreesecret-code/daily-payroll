@@ -1,4 +1,5 @@
-// 가게 돈 장부: 한눈에 보기, 적기·목록, 여러 줄 적기(전표), 엑셀 올리기, 달력, 받을 돈·줄 돈, 매달 나가는 돈, 보고서
+// 회계(가게 돈 장부)의 화면들: 한눈에 보기, 매출 마감, 적기, 거래 목록, 전표 입력, 엑셀 올리기, 달력, 받을 돈·줄 돈, 매달 나가는 돈, 보고서 4개
+// 어떤 화면이 어느 메뉴에 들어가는지는 js/menu.js, 등록은 이 파일 맨 아래 App.screen(...)
 (function () {
   const DB = App.DB, LG = App.Ledger, esc = App.esc;
   const L = () => DB.settings().ledger;
@@ -40,12 +41,13 @@
   // ───── 거래 한 줄 적기·고치기 창 ─────
   function txnModal(t, onDone, preset) {
     const isNew = !t, S = L();
-    const auto = t && t.src && t.src.indexOf("payroll:") === 0;
+    const fromPay = t && t.src && t.src.indexOf("payroll:") === 0, shut = !!t && LG.isLocked(t.date);
+    const auto = fromPay || shut; // 고칠 수 없는 기록
     const d = Object.assign({ date: App.today(), kind: "out", cat: "", amount: "", method: S.methods[0], proof: "" }, preset || {}, t || {});
     let vatTouched = !isNew;
     const body = document.createElement("div");
     function draw() {
-      body.innerHTML = (auto ? '<p class="info-box">급여대장에서 저절로 만든 기록이에요. 급여대장을 지우거나 다시 저장하면 함께 바뀌어요. 여기서 지우면 다시 생기지 않아요.</p>' : "") +
+      body.innerHTML = (shut ? '<p class="info-box">🔒 마감한 달의 기록이라 고칠 수 없어요. 고치려면 회계 → 세무사 자료에서 마감을 풀어 주세요.</p>' : fromPay ? '<p class="info-box">급여대장에서 저절로 만든 기록이에요. 급여대장을 지우거나 다시 저장하면 함께 바뀌어요. 여기서 지우면 다시 생기지 않아요.</p>' : "") +
         '<div class="form">' +
         '<div class="row"><span>구분</span><div class="seg"><button data-kind="in" class="' + (d.kind === "in" ? "on" : "") + '">들어온 돈</button><button data-kind="out" class="' + (d.kind === "out" ? "on" : "") + '">나간 돈</button></div></div>' +
         '<label class="row"><span>날짜</span><input type="date" data-k="date" value="' + esc(d.date) + '"></label>' +
@@ -76,13 +78,13 @@
     });
     draw();
     const buttons = [];
-    if (!isNew) buttons.push({ label: "지우기", danger: true, left: true, onClick(m) { App.ask("이 기록을 지울까요?", "지우기", true).then(ok => { if (ok) { LG.remove([t.id]); m.close(); if (onDone) onDone(); } }); } });
+    if (!isNew && !shut) buttons.push({ label: "지우기", danger: true, left: true, onClick(m) { App.ask("이 기록을 지울까요?", "지우기", true).then(ok => { if (ok) { LG.remove([t.id]); m.close(); if (onDone) onDone(); } }); } });
     buttons.push({ label: auto ? "닫기" : "취소" });
     if (!auto) buttons.push({ label: "저장", primary: true, onClick(m) {
       read();
       if (!(App.toNum(d.amount) > 0)) { App.toast("금액을 적어 주세요."); return; }
       if (!App.normDate(d.date)) { App.toast("날짜를 골라 주세요."); return; }
-      if (isNew) LG.add(d); else LG.update(t, d);
+      if (!(isNew ? LG.add(d) : LG.update(t, d))) return; // 마감한 달이면 저장되지 않는다
       m.close(); App.toast("저장했어요."); if (onDone) onDone();
     } });
     const m = App.modal({ title: isNew ? "장부에 적기" : "기록 고치기", body, buttons });
@@ -101,18 +103,39 @@
       body.innerHTML = '<div class="form"><label class="row"><span>날짜</span><input type="date" data-date value="' + date + '"></label>' +
         S.salesMethods.map(m => '<label class="row"><span>' + esc(m) + ' 매출</span><input class="num" data-m="' + esc(m) + '" inputmode="numeric" value="' + (by[m] ? App.num(by[m].amount) : "") + '" placeholder="0"></label>').join("") +
         '<label class="row"><span>떼인 돈 (수수료)</span><input class="num" data-fee inputmode="numeric" value="' + (fee ? App.num(fee.amount) : "") + '" placeholder="0"><small class="muted">배달앱·카드사가 떼어 간 수수료를 알면 적어요. 나간 돈(수수료)으로 따로 적혀요. 몰라도 괜찮아요.</small></label>' +
-        '<label class="row"><span>메모</span><input data-memo value="' + esc((have[0] || {}).memo || "") + '" placeholder="예: 비 와서 손님 적음"></label></div>' +
+        '<label class="row"><span>메모</span><input data-memo value="' + esc((have[0] || {}).memo || "") + '" placeholder="예: 비 와서 손님 적음"></label>' +
+        (S.salesMethods.indexOf("현금") >= 0 ? '<label class="row"><span>금고의 현금 (세어 본 돈)</span><input class="num" data-cash inputmode="numeric" value="' + ((DB.cash()[date] || {}).counted !== undefined ? App.num(DB.cash()[date].counted) : "") + '" placeholder="안 적어도 돼요"><small class="muted">적으면 장부와 맞는지 바로 알려 줘요.</small></label>' : "") + "</div>" +
+        '<p class="small" data-cashmsg></p>' +
         '<p class="net-line">이 날 매출 합계 <b data-sum></b></p>' +
         '<p class="info-box small">매출은 <b>손님이 낸 돈</b>(주문 금액)으로 적어 주세요. 배달앱이나 카드사에서 통장으로 들어온 돈은 수수료를 뗀 금액이라 매출보다 적어요.</p>' +
-        '<p class="muted small">' + (have.length ? "이 날은 이미 마감했어요. 숫자를 고치고 저장하면 바뀌어요. " : "") + (others ? "이 날 따로 적어 둔 들어온 돈 " + App.won(others) + "은 그대로 두고 더해져요. " : "") + "칸에 나오는 결제 방법은 설정 → 장부에서 바꿀 수 있어요.</p>";
+        '<p class="muted small">' + (have.length ? "이 날은 이미 마감했어요. 숫자를 고치고 저장하면 바뀌어요. " : "") + (others ? "이 날 따로 적어 둔 들어온 돈 " + App.won(others) + "은 그대로 두고 더해져요. " : "") + "칸에 나오는 결제 방법과 거스름돈은 설정 → 장부 설정에서 바꿀 수 있어요.</p>";
       sum();
     }
-    function sum() { let s = 0; body.querySelectorAll("[data-m]").forEach(i => s += App.toNum(i.value) || 0); body.querySelector("[data-sum]").textContent = App.won(s); }
+    // 장부대로라면 금고에 있어야 할 현금 = 거스름돈 + 현금 매출 − 그날 현금으로 쓴 돈
+    function cashExpected() {
+      const inp = body.querySelector('[data-m="현금"]');
+      const spent = LG.between(date, date).filter(t => t.kind === "out" && t.method === "현금" && t.src !== "close").reduce((a, t) => a + t.amount, 0);
+      return (Number(S.cashFloat) || 0) + (inp ? App.toNum(inp.value) || 0 : 0) - spent;
+    }
+    function sum() {
+      let s = 0; body.querySelectorAll("[data-m]").forEach(i => s += App.toNum(i.value) || 0); body.querySelector("[data-sum]").textContent = App.won(s);
+      const c = body.querySelector("[data-cash]"), msg = body.querySelector("[data-cashmsg]");
+      if (!c) return;
+      const counted = App.toNum(c.value), exp = cashExpected();
+      if (counted === null) { msg.className = "small muted"; msg.textContent = "장부대로라면 금고에 " + App.won(exp) + "이 있어야 해요. (거스름돈 " + App.won(S.cashFloat || 0) + " + 현금 매출 − 현금으로 쓴 돈)"; return; }
+      const diff = counted - exp;
+      msg.className = diff === 0 ? "ok-box" : "warn-box";
+      msg.textContent = diff === 0 ? "✓ 금고의 현금이 장부와 딱 맞아요." : "금고에 " + App.won(Math.abs(diff)) + (diff > 0 ? " 더 있어요." : " 모자라요.") + " (장부대로라면 " + App.won(exp) + ") 빠뜨린 매출이나 지출이 없는지 봐 주세요.";
+    }
     body.addEventListener("input", sum);
     body.addEventListener("change", e => { if (e.target.matches("[data-date]") && e.target.value) { date = e.target.value; draw(); } });
     draw();
     const m = App.modal({ title: "매출 마감", body, buttons: [{ label: "취소" }, { label: "저장", primary: true, onClick(mm) {
+      if (LG.isLocked(date)) { LG.lockWarn(); return; }
       const memo = body.querySelector("[data-memo]").value.trim();
+      const cInp = body.querySelector("[data-cash]"), counted = cInp ? App.toNum(cInp.value) : null;
+      if (counted === null) delete DB.cash()[date]; else DB.cash()[date] = { counted, expected: cashExpected() };
+      DB.saveCash();
       const old = LG.between(date, date).filter(t => t.src === "close").map(t => t.id);
       if (old.length) LG.remove(old);
       let n = 0;
@@ -126,6 +149,31 @@
       DB.saveTxns(); mm.close(); App.toast(n ? App.dateLabel(date) + " 매출을 적었어요." : "매출을 비웠어요."); if (onDone) onDone();
     } }] });
     body.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") m.el.querySelector(".btn.primary").click(); });
+  }
+
+  // ───── 매출 마감 화면: 한 달 치 마감을 표로 보고, 날짜를 눌러 적는다 ─────
+  function closeScreen(el) {
+    function draw() {
+      const ym = st.ym, S = L(), n = App.monthDays(ym), today = App.today(), cash = DB.cash(), by = {};
+      LG.month(ym).forEach(t => {
+        const d = by[t.date] || (by[t.date] = { m: {}, fee: 0, other: 0, total: 0, closed: false });
+        if (t.src === "close") { d.closed = true; if (t.kind === "in") { d.m[t.method] = (d.m[t.method] || 0) + t.amount; d.total += t.amount; } else d.fee += t.amount; }
+        else if (t.kind === "in" && t.cat === "c_sales") d.other += t.amount;
+      });
+      const days = []; for (let i = 1; i <= n; i++) { const date = ym + "-" + App.pad2(i); if (date <= today) days.push(date); }
+      const closed = days.filter(d => by[d] && by[d].closed), tot = closed.reduce((a, d) => a + by[d].total, 0), fee = closed.reduce((a, d) => a + by[d].fee, 0);
+      const cashCell = date => { const c = cash[date]; if (!c) return '<span class="muted">-</span>'; const diff = c.counted - c.expected; return diff === 0 ? '<span class="ok-text">✓ 맞아요</span>' : '<span class="bad-text">' + App.num(Math.abs(diff)) + (diff > 0 ? " 남음" : " 모자람") + "</span>"; };
+      el.innerHTML = '<div class="toolbar">' + monthNav() + '<span class="grow"></span><button class="btn primary" data-day="' + (ym === App.thisMonth() ? today : ym + "-01") + '">🧾 ' + (ym === App.thisMonth() ? "오늘" : "") + " 매출 마감하기</button></div>" +
+        (LG.isLocked(ym + "-01") ? '<p class="info-box">🔒 마감한 달이에요. 고치려면 회계 → 세무사 자료에서 마감을 풀어 주세요.</p>' : "") +
+        '<div class="cards"><div class="card stat"><div class="stat-label">마감한 날</div><div class="stat-value">' + closed.length + "일 <small class='muted'>/ " + days.length + '일</small></div></div><div class="card stat"><div class="stat-label">매출 합계</div><div class="stat-value">' + App.won(tot) + '</div></div><div class="card stat"><div class="stat-label">하루 평균</div><div class="stat-value">' + App.won(closed.length ? tot / closed.length : 0) + '</div></div><div class="card stat"><div class="stat-label">떼인 돈 (수수료)</div><div class="stat-value">' + App.won(fee) + "</div></div></div>" +
+        (days.length ? '<div class="table-wrap"><table class="tbl hover"><thead><tr><th>날짜</th>' + S.salesMethods.map(m => '<th class="r">' + esc(m) + "</th>").join("") + '<th class="r sum">매출 합계</th><th class="r">떼인 돈</th><th class="r">따로 적은 매출</th><th>현금 맞추기</th><th></th></tr></thead><tbody>' +
+          days.slice().reverse().map(date => { const d = by[date] || { m: {}, fee: 0, other: 0, total: 0 }, wd = App.dow(date);
+            return '<tr data-day="' + date + '"' + (d.closed ? "" : ' class="dim"') + "><td>" + date.slice(5) + " (" + App.DOW[wd] + ")</td>" + S.salesMethods.map(m => "<td class='r'>" + (d.m[m] ? App.num(d.m[m]) : "") + "</td>").join("") + "<td class='r'><b>" + (d.closed ? App.num(d.total) : "") + "</b></td><td class='r'>" + (d.fee ? App.num(d.fee) : "") + "</td><td class='r'>" + (d.other ? App.num(d.other) : "") + "</td><td>" + cashCell(date) + '</td><td><span class="btn small">' + (d.closed ? "고치기" : "적기") + "</span></td></tr>"; }).join("") +
+          "</tbody><tfoot><tr><td>합계</td>" + S.salesMethods.map(m => "<td class='r'>" + App.num(closed.reduce((a, d) => a + (by[d].m[m] || 0), 0)) + "</td>").join("") + "<td class='r'>" + App.num(tot) + "</td><td class='r'>" + App.num(fee) + '</td><td colspan="3"></td></tr></tfoot></table></div>' : '<p class="empty">아직 지나지 않은 달이에요.</p>') +
+        '<p class="muted small">날짜를 누르면 그날 매출을 결제 방법별로 한 번에 적어요. 흐리게 보이는 날은 아직 마감하지 않은 날이에요. "현금 맞추기"는 금고의 현금을 세어 적었을 때 장부와 맞는지 보여 줘요.</p>';
+    }
+    el.onclick = e => { if (navClick(e, draw)) return; const d = e.target.closest("[data-day]"); if (d) dayClose(d.getAttribute("data-day"), draw); };
+    draw();
   }
 
   // ───── 1. 한눈에 보기 ─────
@@ -142,8 +190,8 @@
       const vat = LG.vatEstimate(list), issues = LG.proofIssues(list), rec = LG.recurStatus(ym).filter(x => !x.done);
       const held = LG.withheld(ym), notMine = Math.max(0, vat.due || 0) + held;
       const notes = [];
-      if (rec.length) notes.push('매달 나가는 돈 ' + rec.length + '건을 아직 ' + (+ym.slice(5)) + '월 장부에 넣지 않았어요. <a href="#ledger" data-tab="recur">넣으러 가기</a>');
-      if (issues.length) notes.push('3만원 넘게 썼는데 증빙이 없는 지출이 ' + issues.length + '건 있어요. 세금을 덜 내려면 증빙을 챙겨 주세요. <a href="#ledger" data-tab="report">보고서에서 보기</a>');
+      if (rec.length) notes.push('매달 나가는 돈 ' + rec.length + '건을 아직 ' + (+ym.slice(5)) + '월 장부에 넣지 않았어요. <a href="#acct/recur">넣으러 가기</a>');
+      if (issues.length) notes.push('3만원 넘게 썼는데 증빙이 없는 지출이 ' + issues.length + '건 있어요. 세금을 덜 내려면 증빙을 챙겨 주세요. <a href="#acct/tax">세무사 자료에서 보기</a>');
       if (s.personal) notes.push("사업과 상관없는 개인 돈 " + App.won(s.personal) + "은 남은 돈 계산에서 뺐어요.");
       el.innerHTML = '<div class="toolbar">' + monthNav() + '<span class="grow"></span><button class="btn primary" data-close>🧾 매출 마감</button><button class="btn" data-add="out">＋ 나간 돈 적기</button><button class="btn" data-add="in">＋ 들어온 돈 적기</button></div>' +
         (!DB.txns().length ? '<div class="card start"><h2>장부를 시작해 볼까요? 📒</h2><p>날마다 <b>매출 마감</b>으로 그날 번 돈을 적고, 돈을 쓸 때마다 <b>나간 돈 적기</b>를 누르면 돼요. 통장·카드 내역 엑셀이 있으면 <b>엑셀 올리기</b>로 한꺼번에 넣을 수 있어요.</p><div class="toolbar"><button class="btn" data-sample>연습용 장부로 먼저 구경하기</button></div></div>' : "") +
@@ -161,20 +209,20 @@
         '<div class="card"><h2>어떻게 받았나요</h2>' + (methods.length ? hbars(methods, "s1") : '<p class="muted">들어온 돈 기록이 없어요.</p>') + "</div></div>" +
         '<div class="two"><div class="card"><h2>최근 여섯 달</h2>' + cols(six) + "</div>" +
         '<div class="card"><h2>부가세 어림 (' + (+ym.slice(5)) + "월 치)</h2>" + (vat.type === "free" ? '<p class="muted">' + vat.note + "</p>" :
-          '<table class="tbl"><tbody><tr><td>매출에 들어 있는 부가세</td><td class="r">' + App.won(vat.salesVat) + '</td></tr><tr><td>쓴 돈에서 돌려받을 부가세</td><td class="r">− ' + App.won(vat.buyVat) + '</td></tr></tbody><tfoot><tr><td>따로 모아 둘 돈</td><td class="r">' + App.won(Math.max(0, vat.due)) + '</td></tr></tfoot></table><p class="muted small">' + vat.note + " 실제 세금은 공제 등에 따라 달라요. 어림한 값이니 참고만 해 주세요. 사업 종류는 설정 → 장부에서 바꿔요.</p>") + "</div></div>";
+          '<table class="tbl"><tbody><tr><td>매출에 들어 있는 부가세</td><td class="r">' + App.won(vat.salesVat) + '</td></tr><tr><td>쓴 돈에서 돌려받을 부가세</td><td class="r">− ' + App.won(vat.buyVat) + '</td></tr></tbody><tfoot><tr><td>따로 모아 둘 돈</td><td class="r">' + App.won(Math.max(0, vat.due)) + '</td></tr></tfoot></table><p class="muted small">' + vat.note + " 실제 세금은 공제 등에 따라 달라요. 어림한 값이니 참고만 해 주세요. 사업 종류는 설정 → 장부 설정에서 바꿔요.</p>") + "</div></div>";
     }
     el.onclick = e => {
       if (navClick(e, draw)) return;
       const a = e.target.closest("[data-add]"); if (a) { txnModal(null, draw, { kind: a.getAttribute("data-add"), date: st.ym === App.thisMonth() ? App.today() : st.ym + "-01" }); return; }
       if (e.target.closest("[data-close]")) { dayClose(st.ym === App.thisMonth() ? App.today() : st.ym + "-01", draw); return; }
       if (e.target.closest("[data-sample]")) { LG.addSample(); App.toast("연습용 장부를 넣었어요."); draw(); return; }
-      const t = e.target.closest("[data-tab]"); if (t) { e.preventDefault(); App.setTab("ledger", t.getAttribute("data-tab")); App.refresh(); }
     };
     draw();
   }
 
   // ───── 2. 적기·목록 ─────
-  function listTab(el) {
+  // mode: "entry"(들어온 돈·나간 돈 적기: 빠르게 적기 + 방금 적은 것) / "list"(거래 목록: 찾기·고치기)
+  function listTab(el, mode) {
     const f = st.f, q = st.quick, S = L();
     function rows() {
       return LG.month(st.ym).filter(t => (!f.kind || t.kind === f.kind) && (!f.cat || t.cat === f.cat) && (!f.method || t.method === f.method) &&
@@ -183,9 +231,9 @@
         .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     }
     function draw() {
-      const list = rows(), s = LG.summary(list);
+      const list = mode === "entry" ? DB.txns().slice(-15).reverse() : rows(), s = LG.summary(list);
       if (!q.method) q.method = S.methods[0];
-      el.innerHTML =
+      const quickHtml =
         '<div class="card"><div class="toolbar"><h2 style="margin:0">빠르게 적기</h2><span class="grow"></span><button class="btn primary" data-close>🧾 매출 마감 (하루 치 한 번에)</button></div>' +
         '<div class="quick-add ledger-quick"><div class="seg"><button data-qk="in" class="' + (q.kind === "in" ? "on" : "") + '">들어온 돈</button><button data-qk="out" class="' + (q.kind === "out" ? "on" : "") + '">나간 돈</button></div>' +
         '<input type="date" data-q="date" value="' + q.date + '">' +
@@ -195,25 +243,28 @@
         '<select data-q="method">' + opts(S.methods, q.method) + "</select>" +
         '<input data-q="memo" placeholder="메모">' +
         '<button class="btn primary" data-qadd>적기</button><button class="btn" data-more>자세히 적기</button></div>' + partyList("lq-party") +
-        '<p class="muted small">금액을 적고 Enter를 누르면 바로 들어가요. 거래처를 적으면 전에 쓰던 항목을 알아서 골라 줘요.</p></div>' +
+        '<p class="muted small">금액을 적고 Enter를 누르면 바로 들어가요. 거래처를 적으면 전에 쓰던 항목을 알아서 골라 줘요.</p></div>';
+      const toolHtml =
         '<div class="toolbar">' + monthNav() +
           '<select data-f="kind"><option value="">모두</option><option value="in"' + (f.kind === "in" ? " selected" : "") + '>들어온 돈</option><option value="out"' + (f.kind === "out" ? " selected" : "") + ">나간 돈</option></select>" +
           '<select data-f="cat">' + catOpts(f.kind, f.cat, "모든 항목") + "</select>" +
           '<select data-f="method">' + opts(S.methods, f.method, "모든 결제 방법") + "</select>" +
           (hasDept() ? '<select data-f="dept">' + deptOpts(f.dept, "모든 부서") + "</select>" : "") +
           '<input data-f="q" placeholder="🔍 찾기" value="' + esc(f.q) + '" style="max-width:140px"><span class="grow"></span>' +
-          '<button class="btn danger" data-delsel>고른 것 지우기</button><button class="btn" data-xlsx>엑셀로 내려받기</button></div>' +
+          '<button class="btn primary" data-new>＋ 적기</button><button class="btn danger" data-delsel>고른 것 지우기</button><button class="btn" data-xlsx>엑셀로 내려받기</button></div>';
+      el.innerHTML = (mode === "entry" ? quickHtml + "<h3>방금 적은 기록 <small class='muted'>(가장 최근 15건 · 줄을 누르면 고칠 수 있어요)</small></h3>" : toolHtml) +
         (list.length ? '<div class="table-wrap"><table class="tbl hover"><thead><tr><th><input type="checkbox" data-ckall></th><th>날짜</th><th>구분</th><th>항목</th><th>금액</th><th>거래처</th><th>결제 방법</th><th>증빙</th>' + (hasDept() ? "<th>부서</th>" : "") + "<th>메모</th></tr></thead><tbody>" +
-          list.map(t => '<tr data-id="' + t.id + '"><td><input type="checkbox" data-ck></td><td>' + t.date.slice(5) + " (" + App.DOW[App.dow(t.date)] + ")</td><td>" + kindTag(t.kind) + (t.pending ? ' <span class="tag warn">외상</span>' : "") + "</td><td>" + esc(LG.catName(t.cat)) + "</td><td class='r'><b>" + App.num(t.amount) + "</b></td><td>" + esc(t.party || "") + "</td><td>" + esc(t.method || "") + "</td><td>" + esc(t.proof || "") + "</td>" + (hasDept() ? "<td>" + esc(DB.deptLabel(t.dept)) + "</td>" : "") + "<td>" + (t.src && t.src.indexOf("payroll:") === 0 ? '<span class="tag blue">급여</span> ' : "") + esc(t.memo || "") + "</td></tr>").join("") +
+          list.map(t => '<tr data-id="' + t.id + '"><td><input type="checkbox" data-ck></td><td>' + (mode === "entry" ? t.date : t.date.slice(5)) + " (" + App.DOW[App.dow(t.date)] + ")</td><td>" + kindTag(t.kind) + (t.pending ? ' <span class="tag warn">외상</span>' : "") + "</td><td>" + esc(LG.catName(t.cat)) + "</td><td class='r'><b>" + App.num(t.amount) + "</b></td><td>" + esc(t.party || "") + "</td><td>" + esc(t.method || "") + "</td><td>" + esc(t.proof || "") + "</td>" + (hasDept() ? "<td>" + esc(DB.deptLabel(t.dept)) + "</td>" : "") + "<td>" + (t.src && t.src.indexOf("payroll:") === 0 ? '<span class="tag blue">급여</span> ' : "") + esc(t.memo || "") + "</td></tr>").join("") +
           '</tbody></table></div><p class="sum-line">' + list.length + "건 · 들어온 돈 <b>" + App.won(s.in) + "</b> · 나간 돈 <b>" + App.won(s.out) + "</b> · 남은 돈 <b>" + App.won(s.profit) + "</b>" + (s.personal ? " · 개인 돈 " + App.won(s.personal) + " (계산에서 뺌)" : "") + "</p>"
-          : '<p class="empty">' + App.monthLabel(st.ym) + "에는 기록이 없어요.</p>");
+          : '<p class="empty">' + (mode === "entry" ? "아직 적은 기록이 없어요. 위에서 금액을 적어 보세요." : App.monthLabel(st.ym) + "에는 기록이 없어요.") + "</p>");
+      if (mode === "entry") { const sl = el.querySelector(".sum-line"); if (sl) sl.remove(); }
     }
     function quickAdd() {
       const g = k => el.querySelector('[data-q="' + k + '"]');
       const amount = App.toNum(g("amount").value);
       if (!(amount > 0)) { App.toast("금액을 적어 주세요."); g("amount").focus(); return; }
       q.date = g("date").value || App.today(); q.method = g("method").value; q.cat = "";
-      LG.add({ date: q.date, kind: q.kind, cat: g("cat").value, amount, party: g("party").value, method: q.method, memo: g("memo").value, proof: q.method === "카드" ? "카드" : "없음" });
+      if (!LG.add({ date: q.date, kind: q.kind, cat: g("cat").value, amount, party: g("party").value, method: q.method, memo: g("memo").value, proof: q.method === "카드" ? "카드" : "없음" })) return;
       st.ym = q.date.slice(0, 7);
       App.toast(kindName(q.kind) + " " + App.won(amount) + "을 적었어요."); draw(); el.querySelector('[data-q="amount"]').focus();
     }
@@ -222,6 +273,7 @@
       const t = e.target;
       const qk = t.closest("[data-qk]"); if (qk) { q.kind = qk.getAttribute("data-qk"); q.cat = ""; draw(); return; }
       if (t.closest("[data-qadd]")) { quickAdd(); return; }
+      if (t.closest("[data-new]")) { txnModal(null, draw, { date: st.ym === App.thisMonth() ? App.today() : st.ym + "-01" }); return; }
       if (t.closest("[data-more]")) { txnModal(null, draw, { kind: q.kind, date: el.querySelector('[data-q="date"]').value || App.today(), amount: App.toNum(el.querySelector('[data-q="amount"]').value) || "", party: el.querySelector('[data-q="party"]').value, method: q.method }); return; }
       if (t.closest("[data-close]")) { dayClose(el.querySelector('[data-q="date"]').value || App.today(), draw); return; }
       if (t.matches("[data-ckall]")) { el.querySelectorAll("[data-ck]").forEach(c => c.checked = t.checked); return; }
@@ -282,6 +334,7 @@
       if (!lines.length) { App.toast("금액을 적은 줄이 없어요."); return; }
       const bad = lines.filter(l => !App.normDate(l.date))[0];
       if (bad) { App.toast((sl.lines.indexOf(bad) + 1) + "번째 줄의 날짜를 골라 주세요."); return; }
+      if (lines.some(l => LG.isLocked(l.date))) { LG.lockWarn(); return; }
       const key = "L" + sl.date.replace(/-/g, "");
       const no = key + "-" + (Object.keys(DB.txns().reduce((m, t) => { if (t.slip && t.slip.indexOf(key) === 0) m[t.slip] = 1; return m; }, {})).length + 1);
       lines.forEach(l => LG.add({ date: l.date, kind: l.kind, cat: l.cat, amount: l.amount, party: l.party, method: l.method, proof: l.proof, memo: l.memo, slip: no }, true));
@@ -377,6 +430,7 @@
       if (!date) it.err = "날짜를 읽을 수 없어요 (" + rawDate + ")";
       else if (kind === "skip") it.skip = "취소·환불 줄이라 건너뛰어요";
       else if (!(it.amount > 0)) it.skip = "금액이 없어요";
+      else if (LG.isLocked(date)) it.skip = "마감한 달이라 넣을 수 없어요";
       else if (exist[date + "|" + kind + "|" + it.amount + "|" + it.party]) it.skip = "이미 장부에 있어요";
       items.push(it);
     });
@@ -417,7 +471,7 @@
         ok.forEach(o => LG.add({ date: o.date, kind: o.kind, cat: o.cat, amount: o.amount, party: o.party, memo: o.memo, method: o.method, proof: o.proof }, true));
         DB.saveTxns(); if (ok.length) st.ym = ok[0].date.slice(0, 7);
         rows = []; el.querySelector("textarea").value = ""; el.querySelector("input[type=file]").value = "";
-        prev.innerHTML = '<p class="ok-box">' + ok.length + "줄을 장부에 넣었어요. '적기·목록'에서 볼 수 있어요.</p>"; App.toast(ok.length + "줄을 넣었어요.");
+        prev.innerHTML = '<p class="ok-box">' + ok.length + "줄을 장부에 넣었어요. '거래 목록'에서 볼 수 있어요.</p>"; App.toast(ok.length + "줄을 넣었어요.");
       }
     };
     el.onchange = e => {
@@ -485,7 +539,7 @@
       const a = e.target.closest("[data-add]"); if (a) { txnModal(null, draw, { kind: a.getAttribute("data-add"), pending: true, date: App.today() }); return; }
       const tr = e.target.closest("tr[data-id]"); if (!tr) return;
       const t = DB.txns().filter(x => x.id === tr.getAttribute("data-id"))[0]; if (!t) return;
-      if (e.target.closest("[data-done]")) { LG.update(t, { pending: false, paidDate: App.today() }); App.toast("끝냈어요."); draw(); }
+      if (e.target.closest("[data-done]")) { if (LG.update(t, { pending: false, paidDate: App.today() })) App.toast("끝냈어요."); draw(); }
       else if (e.target.closest("[data-edit]")) txnModal(t, draw);
     };
     draw();
@@ -528,12 +582,12 @@
           list.map((r, i) => '<tr data-i="' + i + '" class="' + (r.on === false ? "dim" : "") + '"><td><input type="checkbox" data-on ' + (r.on !== false ? "checked" : "") + "></td><td><b>" + esc(r.name) + "</b></td><td>" + kindTag(r.kind) + "</td><td>" + esc(LG.catName(r.cat)) + "</td><td class='r'>" + App.num(r.amount) + "</td><td>" + r.day + "일</td><td>" + esc(r.party || "") + "</td><td>" + esc(r.method || "") + "</td><td>" + (r.on === false ? "-" : done[r.id] ? '<span class="tag blue">넣었어요</span>' : '<span class="tag warn">아직</span>') + "</td></tr>").join("") +
           '</tbody></table></div><p class="sum-line">매달 꼭 나가는 돈 합계 <b>' + App.won(sum) + "</b> — 이만큼은 벌어야 본전이에요.</p>"
           : '<p class="empty">월세, 통신비, 렌탈료처럼 매달 똑같이 나가는 돈을 만들어 두면, 달마다 버튼 한 번으로 장부에 넣을 수 있어요.</p>') +
-        '<p class="muted small">금액이 달마다 조금씩 다르면(전기요금 등) 넣은 뒤에 "적기·목록"에서 그 줄을 눌러 고치면 돼요.</p>';
+        '<p class="muted small">금액이 달마다 조금씩 다르면(전기요금 등) 넣은 뒤에 "거래 목록"에서 그 줄을 눌러 고치면 돼요.</p>';
     }
     el.onclick = e => {
       if (navClick(e, drawList)) return;
       if (e.target.closest("[data-new]")) { edit(null); return; }
-      if (e.target.closest("[data-apply]")) { const n = LG.applyRecurring(st.ym); App.toast(n + "건을 장부에 넣었어요."); drawList(); return; }
+      if (e.target.closest("[data-apply]")) { const n = LG.applyRecurring(st.ym); if (n) App.toast(n + "건을 장부에 넣었어요."); drawList(); return; }
       if (e.target.matches("[data-on]")) return;
       const tr = e.target.closest("tr[data-i]"); if (tr) edit(DB.recurring()[+tr.getAttribute("data-i")]);
     };
@@ -580,7 +634,8 @@
       { label: "인쇄", onClick() { App.print('<div class="print-doc">' + head + table + "</div>"); } }, { label: "닫기" }] });
   }
 
-  function reportTab(el) {
+  // part: "table"(달별·항목별 표) / "party"(거래처별 내역서) / "vat"(부가세 어림) / "tax"(세무사 자료·증빙·월 마감)
+  function reportTab(el, part) {
     function draw() {
       const y = st.year, D = yearData(y), S = L(), T = D.total;
       const years = [0, 1, 2, 3].map(i => String(+App.today().slice(0, 4) - i));
@@ -588,35 +643,53 @@
       const chart = D.months.map((s, i) => ({ label: (i + 1) + "월", a: s.in, b: s.out, tip: y + "년 " + (i + 1) + "월 · 들어온 돈 " + App.won(s.in) + " · 나간 돈 " + App.won(s.out) + " · 남은 돈 " + App.won(s.profit) }));
       const cell = v => "<td class='r'>" + (v ? App.num(v) : "") + "</td>";
       const catRows = kind => LG.cats(kind, true).filter(c => !c.personal && T.byCat[c.id]).map(c => "<tr><td>" + esc(c.name) + "</td>" + D.months.map(s => cell(s.byCat[c.id])).join("") + "<td class='r'><b>" + App.num(T.byCat[c.id]) + "</b></td></tr>").join("");
-      const parties = Object.keys(T.byParty).map(n => Object.assign({ name: n }, T.byParty[n])).sort((a, b) => (b.in + b.out) - (a.in + a.out)).slice(0, 30);
+      const parties = Object.keys(T.byParty).map(n => Object.assign({ name: n }, T.byParty[n])).sort((a, b) => (b.in + b.out) - (a.in + a.out));
       const issues = LG.proofIssues(D.list);
       const wk = [0, 0, 0, 0, 0, 0, 0], wkDays = [{}, {}, {}, {}, {}, {}, {}];
       D.list.forEach(t => { if (t.kind === "in" && !(LG.cat(t.cat) || {}).personal) { const w = App.dow(t.date); wk[w] += t.amount; wkDays[w][t.date] = 1; } });
       const wkRows = [1, 2, 3, 4, 5, 6, 0].map(w => ({ label: App.DOW[w] + "요일", value: Math.round(wk[w] / (Object.keys(wkDays[w]).length || 1)) }));
       const h1 = LG.vatEstimate(D.list.filter(t => +t.date.slice(5, 7) <= 6)), h2 = LG.vatEstimate(D.list.filter(t => +t.date.slice(5, 7) >= 7)), yv = LG.vatEstimate(D.list);
       const deptKeys = DB.depts().map(d => d.id).concat(["-"]).filter(k => T.byDept[k]);
-      el.innerHTML = '<div class="toolbar"><b>보고서</b><select data-year>' + years.map(yy => "<option" + (yy === y ? " selected" : "") + ">" + yy + '</option>').join("") + '</select><span class="grow"></span><button class="btn primary" data-tax>📤 세무사에게 보낼 엑셀 받기</button></div>' +
-        (!D.list.length ? '<p class="empty">' + y + "년에는 장부 기록이 없어요.</p>" :
-        '<div class="cards"><div class="card stat"><div class="stat-label">' + y + "년 들어온 돈</div><div class='stat-value'>" + App.won(T.in) + '</div></div><div class="card stat"><div class="stat-label">나간 돈</div><div class="stat-value">' + App.won(T.out) + '</div></div><div class="card stat hl"><div class="stat-label">남은 돈</div><div class="stat-value">' + App.won(T.profit) + '</div><small class="muted">들어온 돈의 ' + pct(T.profit, T.in) + "%</small></div></div>" +
-        '<div class="card"><h2>달마다 들어온 돈·나간 돈</h2>' + cols(chart) + "</div>" +
+      const cardsHtml =
+        '<div class="cards"><div class="card stat"><div class="stat-label">' + y + "년 들어온 돈</div><div class='stat-value'>" + App.won(T.in) + '</div></div><div class="card stat"><div class="stat-label">나간 돈</div><div class="stat-value">' + App.won(T.out) + '</div></div><div class="card stat hl"><div class="stat-label">남은 돈</div><div class="stat-value">' + App.won(T.profit) + '</div><small class="muted">들어온 돈의 ' + pct(T.profit, T.in) + "%</small></div></div>";
+      const chartHtml =
+        '<div class="card"><h2>달마다 들어온 돈·나간 돈</h2>' + cols(chart) + "</div>";
+      const tableHtml =
         '<div class="card"><h2>달별·항목별 표</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>항목</th>' + mh + "<th>합계</th></tr></thead><tbody>" +
           '<tr class="grp"><td colspan="14">들어온 돈</td></tr>' + catRows("in") + "<tr class='sub'><td>들어온 돈 합계</td>" + D.months.map(s => cell(s.in)).join("") + "<td class='r'>" + App.num(T.in) + "</td></tr>" +
           '<tr class="grp"><td colspan="14">나간 돈</td></tr>' + catRows("out") + "<tr class='sub'><td>나간 돈 합계</td>" + D.months.map(s => cell(s.out)).join("") + "<td class='r'>" + App.num(T.out) + "</td></tr>" +
           "</tbody><tfoot><tr><td>남은 돈</td>" + D.months.map(s => cell(s.profit)).join("") + "<td class='r'>" + App.num(T.profit) + "</td></tr></tfoot></table></div>" +
-          (T.personal ? '<p class="muted small">개인 돈 ' + App.won(T.personal) + "은 이 표에서 뺐어요.</p>" : "") + "</div>" +
-        '<div class="card"><h2>요일별 하루 평균 매출</h2>' + (T.in ? hbars(wkRows, "s1") + '<p class="muted small">그 요일에 장사한 날만으로 평균을 냈어요.</p>' : '<p class="muted">들어온 돈 기록이 없어요.</p>') + "</div>" +
-        '<div class="two"><div class="card"><h2>거래처별 (많은 순서)</h2>' + (parties.length ? '<p class="muted small">거래처를 누르면 거래 내역서를 보고 인쇄할 수 있어요.</p><div class="table-wrap" style="max-height:340px"><table class="tbl hover"><thead><tr><th>거래처</th><th>횟수</th><th>들어온 돈</th><th>나간 돈</th></tr></thead><tbody>' + parties.map(p => '<tr data-party="' + esc(p.name) + '"><td>' + esc(p.name) + "</td><td class='r'>" + p.n + "</td>" + cell(p.in) + cell(p.out) + "</tr>").join("") + "</tbody></table></div>" : '<p class="muted">거래처를 적은 기록이 없어요.</p>') + "</div>" +
+          (T.personal ? '<p class="muted small">개인 돈 ' + App.won(T.personal) + "은 이 표에서 뺐어요.</p>" : "") + "</div>";
+      const weekHtml =
+        '<div class="card"><h2>요일별 하루 평균 매출</h2>' + (T.in ? hbars(wkRows, "s1") + '<p class="muted small">그 요일에 장사한 날만으로 평균을 냈어요.</p>' : '<p class="muted">들어온 돈 기록이 없어요.</p>') + "</div>";
+      const partyHtml =
+        '<div class="card"><h2>거래처별 (많은 순서)</h2>' + (parties.length ? '<p class="muted small">거래처를 누르면 거래 내역서를 보고 인쇄할 수 있어요.</p><div class="table-wrap"><table class="tbl hover"><thead><tr><th>거래처</th><th>횟수</th><th>들어온 돈</th><th>나간 돈</th></tr></thead><tbody>' + parties.map(p => '<tr data-party="' + esc(p.name) + '"><td>' + esc(p.name) + "</td><td class='r'>" + p.n + "</td>" + cell(p.in) + cell(p.out) + "</tr>").join("") + "</tbody></table></div>" : '<p class="muted">거래처를 적은 기록이 없어요.</p>') + "</div>";
+      const vatHtml =
         '<div class="card"><h2>부가세 어림</h2>' + (yv.type === "free" ? '<p class="muted">' + yv.note + "</p>" :
           '<table class="tbl"><thead><tr><th>기간</th><th>매출 쪽</th><th>돌려받을 것</th><th>낼 돈(어림)</th></tr></thead><tbody>' +
           (yv.type === "simple" ? "<tr><td>" + y + "년 (다음 해 1월 25일까지 신고)</td>" + cell(yv.salesVat) + cell(yv.buyVat) + "<td class='r'><b>" + App.num(yv.due) + "</b></td></tr>"
             : "<tr><td>1~6월 (7월 25일까지 신고)</td>" + cell(h1.salesVat) + cell(h1.buyVat) + "<td class='r'><b>" + App.num(h1.due) + "</b></td></tr><tr><td>7~12월 (다음 해 1월 25일까지 신고)</td>" + cell(h2.salesVat) + cell(h2.buyVat) + "<td class='r'><b>" + App.num(h2.due) + "</b></td></tr>") +
-          '</tbody></table><p class="muted small">' + yv.note + " 카드 매출 공제 같은 것은 넣지 않은 어림값이에요. 실제 신고는 세무사나 홈택스에서 해 주세요.</p>") + "</div></div>" +
-        (deptKeys.length > 1 || (deptKeys.length === 1 && deptKeys[0] !== "-") ? '<div class="card"><h2>부서별</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>부서</th><th>들어온 돈</th><th>나간 돈</th><th>남은 돈</th></tr></thead><tbody>' + deptKeys.map(k => "<tr><td>" + esc(k === "-" ? "(부서 없음)" : DB.deptLabel(k)) + "</td>" + cell(T.byDept[k].in) + cell(T.byDept[k].out) + cell(T.byDept[k].in - T.byDept[k].out) + "</tr>").join("") + "</tbody></table></div></div>" : "") +
-        '<div class="card"><h2>증빙을 챙겨야 하는 지출 (' + issues.length + "건)</h2>" + (issues.length ? '<p class="muted small">3만원 넘게 쓴 돈은 세금계산서·카드·현금영수증이 있어야 비용으로 인정받기 쉬워요. 줄을 누르면 증빙을 고칠 수 있어요.</p><div class="table-wrap" style="max-height:300px"><table class="tbl hover"><thead><tr><th>날짜</th><th>항목</th><th>금액</th><th>거래처</th><th>증빙</th><th>메모</th></tr></thead><tbody>' + issues.map(t => '<tr data-id="' + t.id + '"><td>' + t.date + "</td><td>" + esc(LG.catName(t.cat)) + "</td><td class='r'>" + App.num(t.amount) + "</td><td>" + esc(t.party || "") + "</td><td>" + esc(t.proof || "없음") + "</td><td>" + esc(t.memo || "") + "</td></tr>").join("") + "</tbody></table></div>" : '<p class="ok-box">증빙이 빠진 큰 지출이 없어요. 잘하고 계세요!</p>') + "</div>") +
-        '<p class="muted small">"세무사에게 보낼 엑셀"에는 국세청 간편장부 모양의 표, 달별·항목별 요약, 급여 요약, 거래 전체가 들어 있어요.' + (S.taxType === "general" ? " 일반과세자는 부가세가 들어 있는 금액을 공급가액과 부가세로 나눠 적어요." : "") + "</p>";
+          '</tbody></table><p class="muted small">' + yv.note + " 카드 매출 공제 같은 것은 넣지 않은 어림값이에요. 실제 신고는 세무사나 홈택스에서 해 주세요.</p>") + "</div>";
+      const deptHtml =
+        (deptKeys.length > 1 || (deptKeys.length === 1 && deptKeys[0] !== "-") ? '<div class="card"><h2>부서별</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>부서</th><th>들어온 돈</th><th>나간 돈</th><th>남은 돈</th></tr></thead><tbody>' + deptKeys.map(k => "<tr><td>" + esc(k === "-" ? "(부서 없음)" : DB.deptLabel(k)) + "</td>" + cell(T.byDept[k].in) + cell(T.byDept[k].out) + cell(T.byDept[k].in - T.byDept[k].out) + "</tr>").join("") + "</tbody></table></div></div>" : "");
+      const proofHtml =
+        '<div class="card"><h2>증빙을 챙겨야 하는 지출 (' + issues.length + "건)</h2>" + (issues.length ? '<p class="muted small">3만원 넘게 쓴 돈은 세금계산서·카드·현금영수증이 있어야 비용으로 인정받기 쉬워요. 줄을 누르면 증빙을 고칠 수 있어요.</p><div class="table-wrap" style="max-height:300px"><table class="tbl hover"><thead><tr><th>날짜</th><th>항목</th><th>금액</th><th>거래처</th><th>증빙</th><th>메모</th></tr></thead><tbody>' + issues.map(t => '<tr data-id="' + t.id + '"><td>' + t.date + "</td><td>" + esc(LG.catName(t.cat)) + "</td><td class='r'>" + App.num(t.amount) + "</td><td>" + esc(t.party || "") + "</td><td>" + esc(t.proof || "없음") + "</td><td>" + esc(t.memo || "") + "</td></tr>").join("") + "</tbody></table></div>" : '<p class="ok-box">증빙이 빠진 큰 지출이 없어요. 잘하고 계세요!</p>') + "</div>";
+      const held = LG.withheld(App.thisMonth());
+      const locks = S.locked || {};
+      const lockHtml = '<div class="card"><h2>월 마감 (잠그기)</h2><p class="muted small">세무사에게 넘긴 달은 마감해 두면, 실수로 고치거나 지우는 일을 막을 수 있어요. 마감한 달에는 새로 적을 수도 없어요. 언제든 다시 풀 수 있어요.</p><div class="table-wrap"><table class="tbl"><thead><tr><th>달</th><th>기록</th><th>들어온 돈</th><th>나간 돈</th><th>상태</th><th></th></tr></thead><tbody>' +
+        D.months.map((m, i) => { const ym = y + "-" + App.pad2(i + 1), on = !!locks[ym]; return "<tr><td>" + (i + 1) + "월</td><td class='r'>" + (m.count || "") + "</td>" + cell(m.in) + cell(m.out) + "<td>" + (on ? '<span class="tag warn">🔒 마감함</span>' : '<span class="muted">열려 있음</span>') + '</td><td><button class="btn small" data-lock="' + ym + '">' + (on ? "마감 풀기" : "마감하기") + "</button></td></tr>"; }).join("") + "</tbody></table></div></div>";
+      const taxHtml = '<div class="card"><h2>세무사에게 보낼 엑셀</h2><p>' + y + '년 장부를 엑셀 파일 하나로 내려받아요. 그대로 세무사에게 보내면 돼요.</p><ul class="steps"><li><b>간편장부</b> — 국세청 간편장부 모양 (일자, 계정과목, 거래내용, 거래처, 수입, 비용, 자산)</li><li><b>달별 요약 · 항목별 요약</b></li><li><b>급여 요약</b> — 저장한 급여대장</li><li><b>거래 전체</b></li></ul><div class="toolbar"><button class="btn primary" data-tax>📤 ' + y + "년 엑셀 받기</button></div>" +
+        '<p class="muted small">' + (S.taxType === "general" ? "일반과세자는 부가세가 들어 있는 금액을 공급가액과 부가세로 나눠 적어요. " : "") + "개인 돈으로 적은 것은 간편장부 표에서 빠져요.</p></div>";
+      const body = { table: () => cardsHtml + chartHtml + tableHtml + weekHtml + deptHtml, party: () => partyHtml,
+        vat: () => vatHtml + '<div class="card"><h2>이번 달 내 돈이 아닌 돈</h2><p>급여에서 떼어 둔 세금·보험료: <b>' + App.won(held) + '</b></p><p class="muted small">급여를 줄 때 뗀 세금과 보험료는 다음 달에 세무서와 공단에 내야 하는 돈이에요. 부가세와 함께 따로 떼어 두세요.</p></div>',
+        tax: () => taxHtml + proofHtml + lockHtml }[part];
+      el.innerHTML = '<div class="toolbar"><b>' + y + "년</b><select data-year>" + years.map(yy => "<option" + (yy === y ? " selected" : "") + ">" + yy + "</option>").join("") + "</select></div>" +
+        (!D.list.length && part !== "tax" ? '<p class="empty">' + y + "년에는 장부 기록이 없어요.</p>" : body());
     }
     el.onclick = e => {
       if (e.target.closest("[data-tax]")) { App.Xlsx.save("세무사용_장부_" + st.year + ".xlsx", taxSheets(st.year)); return; }
+      const lk = e.target.closest("[data-lock]");
+      if (lk) { const ym = lk.getAttribute("data-lock"), on = LG.isLocked(ym + "-01"); LG.setLocked(ym, !on); App.toast(App.monthLabel(ym) + (on ? " 마감을 풀었어요." : "을 마감했어요. 이제 이 달 기록은 고칠 수 없어요.")); draw(); return; }
       const pr = e.target.closest("tr[data-party]"); if (pr) { partyStatement(pr.getAttribute("data-party"), st.year); return; }
       const tr = e.target.closest("tr[data-id]"); if (tr) { const x = DB.txns().filter(y => y.id === tr.getAttribute("data-id"))[0]; if (x) txnModal(x, draw); }
     };
@@ -626,21 +699,17 @@
 
   App.LedgerUI = { txnModal, dayClose, taxSheets };
 
-  App.page({
-    id: "ledger", name: "가게 돈 장부", icon: "📒",
-    render(el) {
-      LG.syncPayroll(); // 급여대장이 바뀌었으면 인건비 기록을 맞춘다
-      const wrap = f => box => { const d = document.createElement("div"); box.appendChild(d); f(d); };
-      App.tabs(el, "ledger", [
-        { id: "overview", name: "한눈에 보기", render: wrap(overviewTab) },
-        { id: "list", name: "적기·목록", render: wrap(listTab) },
-        { id: "slip", name: "여러 줄 적기", render: wrap(slipTab) },
-        { id: "upload", name: "엑셀 올리기", render: wrap(uploadTab) },
-        { id: "cal", name: "달력", render: wrap(calTab) },
-        { id: "pend", name: "받을 돈·줄 돈", render: wrap(pendTab) },
-        { id: "recur", name: "매달 나가는 돈", render: wrap(recurTab) },
-        { id: "report", name: "보고서", render: wrap(reportTab) }
-      ]);
-    }
-  });
+  App.screen("acct/overview", overviewTab);
+  App.screen("acct/close", closeScreen);
+  App.screen("acct/entry", el => listTab(el, "entry"));
+  App.screen("acct/list", el => listTab(el, "list"));
+  App.screen("acct/slip", slipTab);
+  App.screen("acct/upload", uploadTab);
+  App.screen("acct/cal", calTab);
+  App.screen("acct/pend", pendTab);
+  App.screen("acct/recur", recurTab);
+  App.screen("acct/report", el => reportTab(el, "table"));
+  App.screen("acct/party", el => reportTab(el, "party"));
+  App.screen("acct/vat", el => reportTab(el, "vat"));
+  App.screen("acct/tax", el => reportTab(el, "tax"));
 })();
