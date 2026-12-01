@@ -15,8 +15,24 @@
         "표": ["지급내역표", "공제내역표", "근무내역표", "계산방법"]
       };
     },
+    // 명세서에 쓸 근로자 정보: 저장할 때의 정보에, 그때 비어 있던 칸은 지금 근로자 정보로 채운다
+    who(row) {
+      const w = Object.assign({}, row.worker), now = DB.worker(row.worker.id);
+      if (now) Object.keys(now).forEach(k => { if ((w[k] === undefined || w[k] === "") && now[k] !== undefined) w[k] = now[k]; });
+      return w;
+    },
+    // 카카오톡·문자에 붙여넣을 글자 명세서
+    text(pr, row) {
+      const S = DB.settings(), w = Slip.who(row), co = S.company.name || "";
+      const ls = kind => row.lines.filter(l => l.kind === kind && (l.amount || l.id === "basic")).map(l => l.name + " " + App.won(l.amount));
+      return [(co ? "[" + co + "] " : "") + pr.title + " 급여명세서", w.name + " 님, 수고하셨습니다.", "",
+        "기간: " + (pr.from === pr.to ? pr.from : pr.from + " ~ " + pr.to), "지급일: " + (pr.payDate || ""),
+        "근무: " + row.basic.workDays + "일" + (row.basic.sumHours ? " · " + App.dec(row.basic.sumHours) + "시간" : ""), "",
+        "[지급]"].concat(ls("pay"), ["지급 합계 " + App.won(row.payTotal), "", "[공제]"], ls("ded").length ? ls("ded") : ["없음"], ["공제 합계 " + App.won(row.dedTotal), "",
+        "실제 받는 돈: " + App.won(row.net)], (row.explain || []).length ? ["", "[계산 방법]"].concat(row.explain.map(x => "- " + x)) : []).join("\n");
+    },
     render(tpl, pr, row) {
-      const S = DB.settings(), w = row.worker, c = S.company, v = {};
+      const S = DB.settings(), w = Slip.who(row), c = S.company, v = {};
       Object.assign(v, { 회사명: c.name, 사업자번호: c.bizNo, 대표자: c.ceo, 회사주소: c.address, 회사전화: c.phone,
         기간: pr.from === pr.to ? pr.from : pr.from + " ~ " + pr.to, 지급일: pr.payDate,
         이름: w.name, 구분: DB.typeName(w.type), 급여형태: DB.payTypeName(w.payType), 단가: App.won(row.rate !== undefined ? row.rate : w.rate),
@@ -78,7 +94,7 @@
       const L = App.Payroll.ledger(rows);
       const paid = rows.filter(r => r.paid), left = rows.filter(r => !r.paid).reduce((s, r) => s + r.net, 0);
       el.innerHTML = '<div class="toolbar">' + picker + sel + '<span class="grow"></span><button class="btn" data-print>인쇄</button><button class="btn" data-xlsx>엑셀로 내려받기</button><button class="btn" data-bank>이체 목록 엑셀</button><button class="btn danger" data-del>이 급여대장 지우기</button></div>' +
-        '<p class="sum-line">급여 주는 날 <b>' + esc(pr.payDate) + "</b> · 준 사람 <b>" + paid.length + " / " + rows.length + "명</b> · 아직 안 준 돈 <b>" + App.won(left) + '</b> <button class="btn small" data-allpaid>모두 줬어요</button></p>' +
+        '<p class="sum-line">급여 주는 날 <b>' + esc(pr.payDate) + "</b> · 준 사람 <b>" + paid.length + " / " + rows.length + "명</b> · 아직 안 준 돈 <b>" + App.won(left) + '</b> <button class="btn small" data-allpaid>모두 줬어요</button> · 명세서 준 사람 <b>' + rows.filter(r => r.sent).length + " / " + rows.length + '명</b> <a class="btn small" href="#pay/slips"><i data-ic=phone></i> 명세서 보내기</a></p>' +
         (rows.length ? '<div class="table-wrap">' + App.Payroll.ledgerHtml(L, { pre: { head: "줬어요", cell: i => '<input type="checkbox" data-paid="' + xs[i].i + '" ' + (xs[i].r.paid ? "checked" : "") + ">" } }) + "</div>" : '<p class="empty">이 급여대장에는 고른 부서의 사람이 없어요.</p>') +
         '<p class="muted small">돈을 준 사람은 "줬어요" 칸을 눌러 표시해 두세요. 이 급여대장은 저장할 때의 금액 그대로예요. 다시 계산하려면 급여 계산에서 새로 저장해 주세요.</p>' +
         (sel && rows.length ? '<h3>부서별 합계</h3>' + App.Payroll.deptSummaryHtml(rows) : "");
@@ -105,7 +121,27 @@
     draw();
   }
 
-  // ───── 2. 급여명세서 인쇄 ─────
+  // ───── 2. 급여명세서: 인쇄, 휴대폰으로 보내기, 준 날 기록 ─────
+  // 줄마다 sent: { date, how } — 근로자에게 준 날과 방법 (임금명세서는 급여를 줄 때 같이 줘야 한다. 근로기준법 제48조)
+  const HOW_ALL = "그림 묶음 저장";
+  // 법으로 꼭 들어가야 하는 것이 양식에 있는지 (근로기준법 시행령 제27조의2)
+  function slipChecks(tpl, rows) {
+    const has = k => new RegExp("\\{\\{\\s*" + k + "\\s*\\}\\}").test(tpl || "");
+    const miss = [];
+    if (!has("이름")) miss.push("이름");
+    if (!has("생년월일") && !has("사원번호")) miss.push("생년월일(또는 사원번호처럼 사람을 알아볼 정보)");
+    if (!has("지급일")) miss.push("지급일");
+    if (!has("지급내역표")) miss.push("지급 내역(항목별 금액)");
+    if (!has("공제내역표")) miss.push("공제 내역(항목별 금액)");
+    if (!has("계산방법")) miss.push("계산 방법");
+    const out = [];
+    if (miss.length) out.push("명세서 양식에 꼭 들어가야 하는 것이 빠졌어요: <b>" + miss.join(", ") + '</b>. <a href="#base/template">명세서 양식</a>에서 넣어 주세요.');
+    if (has("생년월일")) {
+      const no = rows.filter(r => !Slip.who(r).birth).map(r => r.worker.name);
+      if (no.length) out.push("생년월일이 비어 있는 사람: <b>" + no.map(esc).join(", ") + '</b>. 명세서에는 사람을 알아볼 수 있는 정보(생년월일 등)가 있어야 해요. <a href="#pay/fields">근로자 항목</a>에서 "생년월일"을 켜고 적어 주세요.');
+    }
+    return out;
+  }
   function slipTab(el) {
     let pick = {}, view = 0;
     function draw() {
@@ -113,25 +149,75 @@
       const picker = payrollPicker(), pr = curPayroll(), tpl = DB.settings().template, sel = deptSelect();
       const xs = deptRowsOf(pr);
       if (!xs.some(x => x.i === view)) view = xs.length ? xs[0].i : 0;
-      el.innerHTML = '<div class="toolbar">' + picker + sel + '<span class="grow"></span><button class="btn" data-edit>양식 고치기</button><button class="btn primary" data-print>고른 사람 인쇄 / PDF 저장</button></div>' +
+      const sentN = xs.filter(x => x.r.sent).length, late = pr.payDate && pr.payDate <= App.today() && sentN < xs.length;
+      const row = pr.rows[view], chk = slipChecks(tpl, xs.map(x => x.r));
+      el.innerHTML = '<div class="toolbar">' + picker + sel + '<span class="grow"></span><button class="btn" data-edit>양식 고치기</button><button class="btn" data-zip><i data-ic=tray></i> 고른 사람 그림 한꺼번에 저장</button><button class="btn" data-print><i data-ic=printer></i> 고른 사람 인쇄 / PDF</button></div>' +
+        '<p class="sum-line">명세서 준 사람 <b>' + sentN + " / " + xs.length + "명</b> · 급여 주는 날 <b>" + esc(pr.payDate || "-") + "</b>" + (late ? ' <span class="tag warn">급여 주는 날이 지났어요</span>' : sentN === xs.length && xs.length ? ' <span class="tag blue">모두 줬어요</span>' : "") + "</p>" +
+        (late ? '<div class="warn-box small">급여명세서는 급여를 줄 때 같이 줘야 해요. 안 주면 500만 원 이하 과태료예요. (직원이 5명이 안 되는 가게도 똑같아요) 사람을 눌러 <b>휴대폰으로 보내기</b>를 해 보세요.</div>' : "") +
+        (chk.length ? '<div class="info-box small"><ul>' + chk.map(x => "<li>" + x + "</li>").join("") + "</ul></div>" : "") +
         '<div class="slip-layout"><div class="card slip-people"><label class="check"><input type="checkbox" data-all checked> <b>모두 고르기</b></label>' +
-        xs.map(({ r, i }) => '<div class="person' + (i === view ? " on" : "") + '" data-i="' + i + '"><input type="checkbox" data-ck="' + i + '" ' + (pick[i] === false ? "" : "checked") + "> <span>" + esc(r.worker.name) + '</span><small class="muted">' + App.won(r.net) + "</small></div>").join("") + (xs.length ? "" : '<p class="muted small">고른 부서의 사람이 없어요.</p>') + "</div>" +
-        '<div class="slip-paper"><div class="slip">' + (xs.length ? Slip.render(tpl, pr, pr.rows[view]) : "") + "</div></div></div>" +
-        '<p class="muted small">이름을 누르면 그 사람의 명세서를 미리 볼 수 있어요. 인쇄 창에서 "PDF로 저장"을 고르면 파일로 남길 수 있어요. 문자나 카카오톡으로 보낼 때는 PDF로 저장해서 보내 주세요.</p>';
+        xs.map(({ r, i }) => '<div class="person' + (i === view ? " on" : "") + '" data-i="' + i + '"><input type="checkbox" data-ck="' + i + '" ' + (pick[i] === false ? "" : "checked") + "> <span>" + esc(r.worker.name) + "</span>" + (r.sent ? '<span class="sent-mark" title="' + esc(r.sent.date + " · " + r.sent.how) + '">' + App.icon("check") + "</span>" : "") + '<small class="muted">' + App.won(r.net) + "</small></div>").join("") + (xs.length ? "" : '<p class="muted small">고른 부서의 사람이 없어요.</p>') + "</div>" +
+        '<div class="slip-main">' + (xs.length ? '<div class="slip-acts"><div><b>' + esc(row.worker.name) + "</b> 님 명세서 " + (row.sent ? '<span class="tag blue">' + esc((+row.sent.date.slice(5, 7)) + "/" + (+row.sent.date.slice(8)) + " " + row.sent.how) + "</span>" : '<span class="tag warn">아직 안 줌</span>') + '</div><span class="grow"></span>' +
+          '<label class="check small"><input type="checkbox" data-gave ' + (row.sent ? "checked" : "") + "> 줬어요</label>" +
+          '<button class="btn" data-copy><i data-ic=doc></i> 글자로 복사</button><button class="btn primary" data-send><i data-ic=phone></i> 휴대폰으로 보내기</button></div>' : "") +
+        '<div class="slip-paper"><div class="slip">' + (xs.length ? Slip.render(tpl, pr, row) : "") + "</div></div></div></div>" +
+        '<p class="muted small">이름을 누르면 그 사람의 명세서를 미리 볼 수 있어요. <b>휴대폰으로 보내기</b>를 누르면 명세서를 그림으로 만들어 카카오톡·문자로 보낼 수 있어요. 보내거나 복사하면 "준 날"이 저절로 기록돼요. 종이로 줬다면 <b>줬어요</b>에 체크하세요.</p>';
     }
+    const mark = (r, how) => { r.sent = { date: App.today(), how }; };
     el.onchange = e => {
       if (e.target.matches("[data-pid]")) { st.pid = e.target.value; pick = {}; view = 0; draw(); }
       else if (e.target.matches("[data-dept]")) { st.dept = e.target.value; draw(); }
       else if (e.target.matches("[data-all]")) { deptRowsOf(curPayroll()).forEach(x => pick[x.i] = e.target.checked); el.querySelectorAll("[data-ck]").forEach(c => c.checked = e.target.checked); }
       else if (e.target.matches("[data-ck]")) pick[e.target.getAttribute("data-ck")] = e.target.checked;
+      else if (e.target.matches("[data-gave]")) { const r = curPayroll().rows[view]; if (e.target.checked) mark(r, "직접 줌"); else delete r.sent; DB.savePayrolls(); draw(); if (App.drawMenu) App.drawMenu(); }
     };
-    el.onclick = e => {
+    el.onclick = async e => {
       if (e.target.closest("[data-edit]")) { App.go("base/template"); return; }
+      const pr = curPayroll(), tpl = DB.settings().template, S = DB.settings();
+      const chosen = () => deptRowsOf(pr).filter(x => pick[x.i] !== false).map(x => x.r);
       if (e.target.closest("[data-print]")) {
-        const pr = curPayroll(), tpl = DB.settings().template;
-        const rows = deptRowsOf(pr).filter(x => pick[x.i] !== false).map(x => x.r);
+        const rows = chosen();
         if (!rows.length) { App.toast("인쇄할 사람을 골라 주세요."); return; }
-        App.print(rows.map(r => '<div class="slip slip-page">' + Slip.render(tpl, pr, r) + "</div>").join("")); return;
+        App.print(rows.map(r => '<div class="slip slip-page">' + Slip.render(tpl, pr, r) + "</div>").join(""));
+        setTimeout(() => App.toast("종이로 줬다면 사람마다 '줬어요'에 체크해 두세요.", 3500), 800);
+        return;
+      }
+      if (e.target.closest("[data-zip]")) {
+        const rows = chosen(), btn = e.target.closest("[data-zip]");
+        if (!rows.length) { App.toast("저장할 사람을 골라 주세요."); return; }
+        btn.disabled = true;
+        try {
+          const files = [];
+          for (let i = 0; i < rows.length; i++) {
+            App.toast("그림을 만드는 중이에요… (" + (i + 1) + " / " + rows.length + ")", 60000);
+            const img = await App.Share.image(Slip.render(tpl, pr, rows[i]));
+            files.push({ name: "급여명세서_" + App.Share.safe(rows[i].worker.name) + ".png", blob: img.blob });
+          }
+          App.download("급여명세서_" + App.Share.safe(pr.title) + ".zip", await App.Share.zip(files));
+          rows.forEach(r => mark(r, HOW_ALL)); DB.savePayrolls(); draw(); if (App.drawMenu) App.drawMenu();
+          App.toast(rows.length + "명의 명세서 그림을 한 파일(zip)로 저장했어요. 파일을 풀어서 한 사람씩 보내 주세요. 보낸 것으로 표시해 두었어요.", 6000);
+        } catch (err) { App.toast("그림을 만들지 못했어요. 인쇄 창에서 'PDF로 저장'을 써 주세요.", 5000); console.error(err); }
+        finally { btn.disabled = false; }
+        return;
+      }
+      const row = pr && pr.rows[view];
+      if (row && e.target.closest("[data-copy]")) {
+        const ok = await App.Share.copyText(Slip.text(pr, row));
+        if (ok) { mark(row, "글자 복사"); DB.savePayrolls(); draw(); if (App.drawMenu) App.drawMenu(); App.toast("복사했어요. 카카오톡 대화창에 붙여넣기(Ctrl+V) 하세요.", 3500); }
+        else App.toast("복사하지 못했어요. 휴대폰으로 보내기를 써 주세요.");
+        return;
+      }
+      if (row && e.target.closest("[data-send]")) {
+        const who = Slip.who(row), co = S.company.name || "";
+        App.Share.modal({
+          title: row.worker.name + " 님 급여명세서 보내기",
+          name: "급여명세서_" + App.Share.safe(row.worker.name) + "_" + App.Share.safe(pr.title) + ".png",
+          make: () => App.Share.image(Slip.render(tpl, pr, row)).then(r => r.blob),
+          text: Slip.text(pr, row), phone: who.phone, smsBody: Slip.text(pr, row),
+          shareText: (co ? "[" + co + "] " : "") + pr.title + " 급여명세서",
+          onSent(how) { mark(row, how); DB.savePayrolls(); draw(); if (App.drawMenu) App.drawMenu(); }
+        });
+        return;
       }
       const p = e.target.closest(".person");
       if (p && !e.target.matches("input")) { view = +p.getAttribute("data-i"); draw(); }

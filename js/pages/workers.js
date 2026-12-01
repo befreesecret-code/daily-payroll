@@ -88,6 +88,7 @@
         (f.hint ? '<small class="muted">' + esc(f.hint) + "</small>" : "") + "</label>").join("") +
       (isNew ? "" : '<label class="row check"><input type="checkbox" data-active ' + (w.active !== false ? "checked" : "") + "> <span>지금 일하는 사람 (끄면 목록에서 숨겨져요)</span></label>") +
       "</div>" + histHtml() +
+      (isNew || !App.Contract ? "" : '<p class="small"><a href="#pay/contract" data-ct><i data-ic=sign></i> ' + (App.Contract.latest(w.id) ? "이 사람의 근로계약서 보기" : "이 사람의 근로계약서 쓰기") + "</a></p>") +
       '<p class="muted small">다른 항목(주민번호, 계좌 등)이 필요하면 <a href="#pay/fields" data-go-fields>급여 → 기초등록 → 근로자 항목</a>에서 켜거나 새로 만들 수 있어요.</p>';
     const buttons = [];
     if (!isNew) buttons.push({
@@ -124,6 +125,7 @@
     const m = App.modal({ title: isNew ? "근로자 등록" : "근로자 고치기", body, buttons });
     body.addEventListener("click", e => {
       if (e.target.closest("[data-go-fields]")) m.close();
+      if (e.target.closest("[data-ct]")) { e.preventDefault(); m.close(); const c = App.Contract.latest(w.id); if (c) App.Contract.open(c.id); else App.Contract.newFor(w.id); return; }
       const add = e.target.closest("[data-hadd]"), del = e.target.closest("[data-hdel]");
       if (add || del) {
         readHist();

@@ -217,6 +217,49 @@ const ROOT = path.resolve(__dirname, ".."), U = "file://" + ROOT + "/index.html"
   await page.selectOption("[data-year]", "2026"); await page.waitForTimeout(150);
   await page.click('[data-lock="2026-11"]'); await page.waitForTimeout(150);
 
+  // ───────── 4. 서류·일정: 근로계약서, 보건증, 위생교육, 내 일정, 급여명세서 준 기록 ─────────
+  const docs = await page.evaluate(() => {
+    const DB = App.DB, S = DB.settings(), by = n => DB.workerByName(n);
+    ["endDate", "healthDate"].forEach(id => { DB.field(id).on = true; });
+    by("윤태식").endDate = "2026-11-13"; by("한지훈").endDate = "2026-12-31";
+    // 보건증 검사일 (1년마다 다시). 12월·1월에 기한이 오는 사람이 있게
+    Object.assign(by("박정숙"), { healthDate: "2026-01-15" }); Object.assign(by("이수진"), { healthDate: "2026-10-30" });
+    Object.assign(by("김도윤"), { healthDate: "2026-11-05" }); Object.assign(by("정미경"), { healthDate: "2025-12-20" });
+    Object.assign(by("윤태식"), { healthDate: "2026-06-01" }); Object.assign(by("한지훈"), { healthDate: "2026-12-16" });
+    DB.saveWorkers();
+    Object.assign(S.todo, { eduDate: "2026-03-17", ownerHealth: "2026-02-05" });
+    DB.saveSettings();
+    // 근로계약서 (오세라는 아직 안 써서 "계약서가 없는 사람"으로 보인다)
+    const sched = (days, s, e, b) => { const o = {}; ["월", "화", "수", "목", "금", "토", "일"].forEach(d => o[d] = { on: days.indexOf(d) >= 0, s, e, b }); return o; };
+    const base = { place: "한빛식당 (서울시 ○○구 ○○로 12, 1층)", hol: "일", bonus: false, bonusAmt: 0, extra: "", payDay: "매월 말일", payHow: "bank", parent: { name: "", birth: "", addr: "", phone: "", rel: "" }, famDoc: false, consent: false, memo: "" };
+    const mk = (n, o) => { const w = by(n); const c = Object.assign({ id: App.uid("ct"), wid: w.id, made: w.startDate, given: w.startDate, from: w.startDate, to: "", wageType: w.payType, rate: w.rate,
+      days: ["월", "화", "수", "목", "금", "토"], s: "09:00", e: "18:00", bs: "14:00", be: "15:00", sched: null, ins: { emp: true, acc: true, pen: false, hea: false } }, base, o);
+      c.snap = { name: w.name, birth: w.birth || "", address: w.address || "", phone: w.phone || "" }; DB.contracts().push(c); };
+    mk("박정숙", { kind: "daily", job: "주방 보조 (찬모)", s: "09:00", e: "18:00" });
+    mk("이수진", { kind: "part", job: "홀 서빙", sched: sched(["월", "화", "수", "목", "금"], "17:00", "22:00", 0), extra: "주휴수당" });
+    mk("김도윤", { kind: "part", job: "홀 서빙 (토요일)", sched: sched(["토"], "11:00", "20:00", 60), given: "" });
+    mk("정미경", { kind: "part", job: "설거지", sched: sched(["월", "수", "금"], "10:00", "14:00", 0) });
+    mk("윤태식", { kind: "daily", job: "주방 보조", to: "2026-11-13" });
+    mk("한지훈", { kind: "fixed", job: "홀 서빙 (연말 단기)", to: "2026-12-31", wageType: "daily" });
+    DB.saveContracts();
+    // 급여명세서 준 기록: 11월은 모두, 12월은 한 사람 빼고, 1월은 아직
+    const prs = DB.payrolls();
+    prs[0].rows.forEach(r => { r.sent = { date: "2026-11-30", how: "공유" }; });
+    prs[1].rows.forEach((r, i) => { if (i > 0) r.sent = { date: "2026-12-31", how: i % 2 ? "공유" : "글자 복사" }; });
+    DB.savePayrolls();
+    // 내 일정
+    DB.todos().push({ id: App.uid("td"), date: "2026-11-20", title: "가스 안전 점검 날", memo: "도시가스 점검원 방문 (오후)", repeat: "month", lead: 3 });
+    DB.todos().push({ id: App.uid("td"), date: "2026-12-28", title: "연말 재료 넉넉히 주문", memo: "1월 1일은 쉬어요", repeat: "", lead: "" });
+    DB.todos().push({ id: App.uid("td"), date: "2027-01-20", title: "세무사에게 부가세 자료 보내기", memo: "회계 → 세무사 자료에서 엑셀 내려받기", repeat: "", lead: "" });
+    DB.saveTodos();
+    // 1월 20일까지의 신고 기한은 끝낸 것으로 (실제로 했다고 치고)
+    const done = DB.todoDone();
+    App.Todo.events("2026-11-01", "2027-01-20").forEach(e => { if (e.kind === "tax" || e.kind === "ins" || e.kind === "mine") done[e.key] = e.date; });
+    DB.saveTodoDone();
+    return { contracts: DB.contracts().length, todos: DB.todos().length, done: Object.keys(done).length };
+  });
+  console.log("서류·일정:", JSON.stringify(docs));
+
   // 화면이 모두 문제없이 열리는지 한 바퀴
   const ids = await page.evaluate(() => App.Nav.flat.map(x => x.id));
   for (const id of ids) { await page.goto(U + "#" + id); await page.waitForTimeout(60); }

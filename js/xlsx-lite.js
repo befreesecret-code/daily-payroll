@@ -163,7 +163,7 @@ App.Xlsx = (function () {
   function zip(files) { // 압축 없이 묶기
     const te = new TextEncoder(), parts = [], central = []; let offset = 0;
     files.forEach(f => {
-      const name = te.encode(f.name), data = te.encode(f.text), crc = crc32(data);
+      const name = te.encode(f.name), data = f.data || te.encode(f.text), crc = crc32(data);
       const lh = new DataView(new ArrayBuffer(30));
       lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
       lh.setUint16(8, 0, true); lh.setUint16(10, 0, true); lh.setUint16(12, 0x21, true);
@@ -238,5 +238,6 @@ App.Xlsx = (function () {
     App.download(/\.xlsx$/.test(filename) ? filename : filename + ".xlsx", build(sheets));
   }
 
-  return { read, readXlsx, parseText, build, save };
+  // zip: 여러 파일을 한 파일로 묶기 [{ name, text 또는 data(Uint8Array) }] (급여명세서 그림 한꺼번에 저장에도 쓴다)
+  return { read, readXlsx, parseText, build, save, zip };
 })();

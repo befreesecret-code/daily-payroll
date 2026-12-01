@@ -35,7 +35,7 @@ App.DB = (function () {
   function defaults() {
     return {
       v: 1,
-      company: { name: "", bizNo: "", ceo: "", address: "", phone: "" },
+      company: { name: "", bizNo: "", ceo: "", address: "", phone: "", size5: false }, // size5: 늘 일하는 사람이 5명 이상인 가게 (계약서·알림 문구가 달라진다)
       work: {
         inputMode: "days",   // 근무표에서 먼저 보여줄 것: days(일수) / hours(시간)
         dayHours: 8,         // 하루 기본 근무시간
@@ -66,7 +66,9 @@ App.DB = (function () {
         { id: "bank", label: "은행", type: "text", on: false },
         { id: "account", label: "계좌번호", type: "text", on: false },
         { id: "address", label: "주소", type: "text", on: false },
-        { id: "startDate", label: "처음 일한 날", type: "date", on: false },
+        { id: "startDate", label: "처음 일한 날", type: "date", on: false, hint: "4대보험 가입 신고 날짜와 근로계약서에 쓰여요" },
+        { id: "endDate", label: "그만둔 날", type: "date", on: false, hint: "그만두면 적어 주세요. 4대보험 상실 신고와 마지막 급여 기한을 할 일 달력에 알려 드려요" },
+        { id: "healthDate", label: "보건증 검사일", type: "date", on: false, hint: "음식점에서 일하면 해마다 다시 받아야 해요. 1년이 되기 전에 할 일 달력에 알려 드려요" },
         { id: "ins", label: "국민연금·건강보험", type: "select", options: ["자동", "항상 떼기", "떼지 않기"], on: false, hint: "자동: 한 달에 정해진 날 수 이상 일하면 뗍니다" },
         { id: "memo", label: "메모", type: "text", on: false }
       ],
@@ -122,9 +124,24 @@ App.DB = (function () {
         alertIns: true,
         alertLong: true,
         motion: true,      // 부드러운 움직임 (버튼·메뉴·작은 창)
+        alertLabor: true,  // 인건비 비율이 목표보다 높으면 홈에서 알리기
+        alertSlip: true,   // 급여 주는 날이 지났는데 명세서를 안 준 사람 알리기
         menu: {}           // 메뉴 숨기기: { reports: false } 처럼
       },
       template: DEFAULT_TEMPLATE,
+      // 할 일 달력 (js/todo.js)
+      todo: {
+        lead: 7,             // 며칠 전부터 '다가오는 할 일'에 보여 줄까
+        kinds: { tax: true, ins: true, staff: true, health: true, pay: true, money: true }, // 저절로 넣는 일정 종류 켜고 끄기
+        half: false,         // 원천세 반기납부 (1월·7월 10일에 한 번에)
+        food: true,          // 음식점·식품 가게 (위생교육·보건증 알림)
+        eduDate: "",         // 사장님이 마지막으로 위생교육 받은 날
+        ownerHealth: "",     // 사장님 보건증 검사일
+        notify: false,       // 컴퓨터 알림 (하루 한 번)
+        // 쉬는 날(공휴일·대체공휴일). 신고 기한이 쉬는 날이면 다음 날로 미뤄진다. 설정에서 고칠 수 있다
+        holidays: ["2026-01-01", "2026-02-16", "2026-02-17", "2026-02-18", "2026-03-02", "2026-05-05", "2026-05-25", "2026-06-03", "2026-08-17", "2026-09-24", "2026-09-25", "2026-10-05", "2026-10-09", "2026-12-25",
+          "2027-01-01", "2027-02-05", "2027-02-08", "2027-03-01", "2027-05-05", "2027-05-13", "2027-08-16", "2027-09-14", "2027-09-15", "2027-09-16", "2027-10-04", "2027-10-11", "2027-12-27"]
+      },
       // 가게 돈 장부
       ledger: {
         // 항목. kind: in(들어온 돈)/out(나간 돈). acct: 세무사에게 보낼 때 쓰는 이름(간편장부 계정과목)
@@ -162,6 +179,11 @@ App.DB = (function () {
         goal: 0,              // 한 달 매출 목표
         cashFloat: 0,         // 거스름돈으로 금고에 늘 두는 현금 (현금 맞추기에 쓴다)
         locked: {},           // 마감한 달: { "2026-10": true } — 그 달 기록은 고칠 수 없다
+        laborGoal: 30,        // 인건비 비율 목표 (%)
+        laborBasis: "work",   // 인건비 비율: work(일한 날 기준) / book(장부에 적은 날 기준)
+        laborSales: ["c_sales"], // 인건비 비율에서 '매출'로 볼 항목
+        laborCats: ["c_labor"],  // '인건비'로 볼 항목
+        laborBoss: false,     // 사장님이 내는 4대보험 어림을 인건비에 더하기
         parties: []           // 거래처: { name, bizNo, memo }
       }
     };
@@ -188,8 +210,16 @@ App.DB = (function () {
       const at = s.fields.findIndex(f => f.id === "name");
       s.fields.splice(at + 1, 0, d.fields.filter(f => f.id === "dept")[0]);
     }
+    // 새로 생긴 근로자 항목(그만둔 날, 보건증 검사일)을 '처음 일한 날' 뒤에 넣는다 (사장님이 지울 수 없는 기본 항목이라 다시 생기는 일은 없다)
+    ["endDate", "healthDate"].forEach(id => {
+      if (s.fields.some(f => f.id === id)) return;
+      const prev = s.fields.findIndex(f => f.id === (id === "endDate" ? "startDate" : "endDate"));
+      s.fields.splice(prev >= 0 ? prev + 1 : s.fields.length, 0, d.fields.filter(f => f.id === id)[0]);
+    });
+    const sd = s.fields.filter(f => f.id === "startDate")[0]; if (sd && !sd.hint) sd.hint = d.fields.filter(f => f.id === "startDate")[0].hint;
     if (!Array.isArray(s.depts)) s.depts = [];
     if (!s.constYears || typeof s.constYears !== "object") s.constYears = d.constYears;
+    Object.keys(d.todo.kinds).forEach(k => { if (s.todo.kinds[k] === undefined) s.todo.kinds[k] = d.todo.kinds[k]; });
     if (s.template === OLD_TEMPLATE) s.template = DEFAULT_TEMPLATE;
     if (!Array.isArray(s.ledger.cats)) s.ledger.cats = d.ledger.cats;
     // 새로 생긴 기준값은 뒤에 붙인다
@@ -250,6 +280,15 @@ App.DB = (function () {
   function saveRecurring() { return save("recurring", cache.recurring); }
 
   // 급여 계산 화면에서 사람마다 손으로 넣은 값 (기간별)
+  // 근로계약서: [{ id, wid, kind, made(쓴 날), given(준 날), from, to, ... }] (js/pages/contract.js)
+  function contracts() { return load("contracts", []); }
+  function saveContracts() { return save("contracts", cache.contracts); }
+  // 할 일 달력: 사장님이 직접 넣은 일정 [{ id, date, title, memo, repeat("", "week", "month", "year") }], 끝낸 일 { 일정 열쇠: 끝낸 날 }
+  function todos() { return load("todos", []); }
+  function saveTodos() { return save("todos", cache.todos); }
+  function todoDone() { return load("todoDone", {}); }
+  function saveTodoDone() { return save("todoDone", cache.todoDone); }
+
   function adjust() { return load("adjust", {}); }
   function saveAdjust() { return save("adjust", cache.adjust); }
 
@@ -312,7 +351,7 @@ App.DB = (function () {
   }
 
   // ───── 백업 / 복원 / 지우기 ─────
-  const KEYS = ["settings", "workers", "records", "payrolls", "adjust", "txns", "recurring", "cash"];
+  const KEYS = ["settings", "workers", "records", "payrolls", "adjust", "txns", "recurring", "cash", "contracts", "todos", "todoDone"];
   function exportAll() {
     const out = { app: "daily-payroll", version: window.APP_VERSION, date: new Date().toISOString() };
     KEYS.forEach(k => out[k] = store.get(k, null));
@@ -356,6 +395,7 @@ App.DB = (function () {
     records, saveRecords, recordsBetween, addRecord, removeRecords, cleanRecord, isEmptyRecord,
     payrolls, savePayrolls, adjust, saveAdjust,
     txns, saveTxns, setTxns, recurring, saveRecurring, cash, saveCash,
+    contracts, saveContracts, todos, saveTodos, todoDone, saveTodoDone,
     typeName, payTypeName, field, fieldsOn, constVal, constsFor, rateAt, sites,
     depts, dept, deptLabel, deptFind, addDept, inDept,
     exportAll, importAll, clearAll, addSample

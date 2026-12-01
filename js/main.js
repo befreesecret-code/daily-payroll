@@ -4,14 +4,16 @@
     const Nav = App.Nav, esc = App.esc, $ = id => document.getElementById(id);
     const mods = $("mods"), side = $("sidebar"), content = $("content"), overlay = $("overlay");
     const sInput = $("menu-search"), sList = $("menu-search-list"), favList = $("fav-list");
-    let cur = null;
+    let cur = null, badgeN = 0; // badgeN: 오늘까지 해야 하는 일 수 (홈·할 일 달력 옆 빨간 숫자)
+    const badge = () => (badgeN ? '<span class="badge" title="오늘까지 할 일">' + badgeN + "</span>" : "");
+    function countDue() { try { badgeN = App.Todo ? App.Todo.dueNow().length : 0; } catch (e) { badgeN = 0; console.error(e); } }
 
-    const link = (it, cls) => '<a href="#' + it.id + '" class="' + (cls || "") + (cur && cur.id === it.id ? " on" : "") + '" data-id="' + it.id + '">' + App.icon(it.icon) + "" + esc(it.name) + "</a>";
+    const link = (it, cls) => '<a href="#' + it.id + '" class="' + (cls || "") + (cur && cur.id === it.id ? " on" : "") + '" data-id="' + it.id + '">' + App.icon(it.icon) + "" + esc(it.name) + (it.id === "home/todo" ? badge() : "") + "</a>";
 
     // ───── 맨 위 큰 메뉴 ─────
     function drawTop() {
       mods.innerHTML = App.MENU.filter(m => Nav.visible(m).length).map(m =>
-        '<a href="#' + Nav.lastOf(m) + '" class="mod' + (cur && cur.mod.id === m.id ? " on" : "") + '" data-mod="' + m.id + '">' + esc(m.name) + "</a>").join("");
+        '<a href="#' + Nav.lastOf(m) + '" class="mod' + (cur && cur.mod.id === m.id ? " on" : "") + '" data-mod="' + m.id + '">' + esc(m.name) + (m.id === "home" ? badge() : "") + "</a>").join("");
       $("company-name").textContent = App.DB.settings().company.name || "";
     }
 
@@ -30,7 +32,8 @@
           return '<div class="side-grp' + (shut ? " shut" : "") + '"><button class="side-h" data-grp="' + esc(key) + '"><span>' + esc(g.name) + "</span>" + App.icon("down") + '</button><div class="side-items"><div>' + items.map(it => link(it)).join("") + "</div></div></div>";
         }).join("");
       } else {
-        h += '<div class="side-grp"><div class="side-h"><span>모든 메뉴</span></div><div class="side-items">' + App.MENU.filter(x => x.id !== "home" && Nav.visible(x).length).map(x => '<a href="#' + Nav.lastOf(x) + '">' + App.icon(x.icon) + "" + esc(x.name) + "</a>").join("") + "</div></div>";
+        h += '<div class="side-grp"><div class="side-items"><div>' + Nav.visible(m).map(it => link(it)).join("") + "</div></div></div>";
+        h += '<div class="side-grp"><div class="side-h"><span>모든 메뉴</span></div><div class="side-items"><div>' + App.MENU.filter(x => x.id !== "home" && Nav.visible(x).length).map(x => '<a href="#' + Nav.lastOf(x) + '">' + App.icon(x.icon) + "" + esc(x.name) + "</a>").join("") + "</div></div></div>";
       }
       if (recent.length) h += '<div class="side-grp recent"><div class="side-h"><span>최근에 쓴 메뉴</span></div><div class="side-items">' + recent.map(r => link(r)).join("") + "</div></div>";
       h += '<div class="side-foot"><button class="side-fold" id="side-fold"><i data-ic=sidebar></i> 메뉴 접기</button><span>버전 ' + esc(window.APP_VERSION) + "</span></div>";
@@ -144,6 +147,7 @@
       $("page-title").textContent = cur.name;
       $("crumb").innerHTML = cur.id === "home" ? "" : esc(cur.mod.name) + (cur.group && cur.group !== cur.mod.name ? " › " + esc(cur.group) : "") + " › <b>" + esc(cur.name) + "</b>";
       document.title = cur.name + " · 가게 장부·급여";
+      countDue();
       drawTop(); drawSide(); drawStar();
       if (moved && prev) {
         glide(mods.querySelector(".mod.on"), top0);
@@ -171,7 +175,7 @@
       content.parentNode.scrollTop = 0; // 본문 판 안에서 스크롤하므로 그것도 맨 위로
     }
     // 메뉴를 숨기거나 회사 이름이 바뀌었을 때 틀만 다시 그리기
-    App.drawMenu = function () { drawTop(); drawSide(); };
+    App.drawMenu = function () { countDue(); drawTop(); drawSide(); };
 
     // 큰 숫자 뒤의 "원"·"명" 같은 단위를 작게 보여 준다. 화면이 다시 그려질 때마다 알아서 다시 입힌다.
     function smallUnit() {
@@ -191,6 +195,7 @@
     requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("boot")));
     window.addEventListener("hashchange", show);
     show();
+    if (App.Todo) App.Todo.greet(); // 하루에 한 번: 오늘까지 할 일 알림
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

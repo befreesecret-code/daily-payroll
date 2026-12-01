@@ -3,7 +3,10 @@
 // keys 는 '메뉴 찾기'에서 같이 찾을 낱말이다. icon 은 js/icons.js 에 있는 선 아이콘 이름이다.
 App.MENU = [
   { id: "home", name: "홈", icon: "home", home: "home", groups: [
-    { name: "", items: [{ id: "home", name: "홈", icon: "home", desc: "오늘 할 일과 이번 달 요약", keys: "처음 요약 대시보드" }] }
+    { name: "", items: [
+      { id: "home", name: "홈", icon: "home", desc: "오늘 할 일과 이번 달 요약", keys: "처음 요약 대시보드" },
+      { id: "home/todo", name: "할 일 달력", icon: "todo", desc: "신고 기한·보건증·내 일정", keys: "할일 일정 캘린더 스케줄 세금 신고 기한 마감일 알림 4대보험 보건증 위생교육 급여일" }
+    ] }
   ] },
   { id: "acct", name: "회계", icon: "wallet", home: "acct/overview", groups: [
     { name: "기초등록", items: [
@@ -25,6 +28,7 @@ App.MENU = [
     ] },
     { name: "보고서", items: [
       { id: "acct/report", name: "달별·항목별 표", icon: "line", desc: "얼마 벌고 썼나", keys: "손익 월별 보고서 요일별 부서별" },
+      { id: "acct/labor", name: "인건비 비율", icon: "pie", desc: "매출에서 인건비가 차지하는 몫", keys: "인건비 비율 인건비율 매출 대비 인건비 노무비 요일별 직원 몇 명" },
       { id: "acct/party", name: "거래처별 내역서", icon: "person", desc: "인쇄·엑셀", keys: "거래처 원장 내역서 명세" },
       { id: "acct/vat", name: "부가세 어림", icon: "percent", desc: "떼어 둘 돈", keys: "부가가치세 세금 예상" },
       { id: "acct/tax", name: "세무사 자료", icon: "share", desc: "간편장부 엑셀·증빙·월 마감", keys: "세무사 간편장부 증빙 마감 잠금 신고" }
@@ -33,6 +37,7 @@ App.MENU = [
   { id: "pay", name: "급여", icon: "users", home: "pay/grid", groups: [
     { name: "기초등록", items: [
       { id: "pay/workers", name: "근로자 등록", icon: "users", desc: "이름과 금액만으로", keys: "직원 알바 사원 일용직 등록" },
+      { id: "pay/contract", name: "근로계약서", icon: "sign", desc: "표준 양식으로 쓰고 인쇄·보내기", keys: "근로계약서 계약서 표준근로계약서 알바 아르바이트 단시간 연소자 친권자 동의서 교부" },
       { id: "pay/depts", name: "부서 등록", icon: "tag", desc: "부서코드·이름", keys: "부서 코드 팀 매장 현장" },
       { id: "pay/fields", name: "근로자 항목", icon: "sliders", desc: "등록할 때 적는 칸", keys: "항목 필드 주민번호 계좌 칸" }
     ] },
@@ -120,6 +125,6 @@ App.Nav = (function () {
     if (item.id !== "home") { st.recent = [item.id].concat((st.recent || []).filter(x => x !== item.id)).slice(0, 6); }
     save(st);
   }
-  function lastOf(mod) { const st = state(), id = (st.last || {})[mod.id]; return id && find(id) && !hidden(id) ? id : (visible(mod)[0] && !hidden(mod.home) ? mod.home : (visible(mod)[0] || {}).id) || "home"; }
+  function lastOf(mod) { if (mod.id === "home") return "home"; const st = state(), id = (st.last || {})[mod.id]; return id && find(id) && !hidden(id) ? id : (visible(mod)[0] && !hidden(mod.home) ? mod.home : (visible(mod)[0] || {}).id) || "home"; }
   return { flat, find, resolve, hidden, visible, modOn, search, favs, toggleFav, state, save, visit, lastOf };
 })();
